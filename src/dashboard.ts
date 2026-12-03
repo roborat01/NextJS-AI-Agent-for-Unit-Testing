@@ -1,11 +1,13 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { posix } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { openProject } from "./project.js";
 import { scanProject } from "./scan.js";
-import { listTestFiles, readTestFile } from "./test-files.js";
+import { listProjectFiles, readProjectFile } from "./project-files.js";
+import { saveUnitDraft, unitTestPath, type UnitDraft } from "./unit-draft.js";
 
 const host = "127.0.0.1";
 const assets = {
@@ -19,15 +21,16 @@ function sendJson(response: ServerResponse, status: number, data: unknown) {
   response.end(JSON.stringify(data));
 }
 
-async function readSelection(request: IncomingMessage) {
+async function readSelection(request: IncomingMessage): Promise<Record<string, unknown> | null> {
   let body = "";
   request.setEncoding("utf8");
   for await (const chunk of request) {
     body += chunk;
-    if (body.length > 4096) throw new Error("Test selection is too long.");
+    if (body.length > 8192) throw new Error("The request is too long.");
   }
   try {
-    return JSON.parse(body) as { type?: unknown; script?: unknown } | null;
+    const data = JSON.parse(body);
+    return data && typeof data === "object" ? data : null;
   } catch {
     return null;
   }
@@ -52,7 +55,10 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   const token = randomBytes(32).toString("hex");
   let origin = "";
   let active: ChildProcess | undefined;
-  let knownFiles = new Set<string>();
+  let knownFiles = new Map<string, string>();
+  let knownSources = new Set<string>();
+  let draft: UnitDraft | undefined;
+  let draftBusy = false;
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     response.setHeader("Cache-Control", "no-store");
@@ -80,9 +86,10 @@ export async function startDashboard(root: string, openBrowser: boolean) {
 
     if (request.method === "GET" && url.pathname === "/api/project") {
       const { manifest } = await openProject(root);
-      const [scan, files] = await Promise.all([scanProject(root, manifest), listTestFiles(root)]);
-      knownFiles = new Set(files.map((file) => file.path));
-      sendJson(response, 200, { scan, files });
+      const [scan, { files, sources }] = await Promise.all([scanProject(root, manifest), listProjectFiles(root)]);
+      knownFiles = new Map(files.map((file) => [file.path, file.type]));
+      knownSources = new Set(sources);
+      sendJson(response, 200, { scan, files, sources });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/file") {
@@ -91,7 +98,73 @@ export async function startDashboard(root: string, openBrowser: boolean) {
         sendJson(response, 404, { error: "Select a discovered test file." });
         return;
       }
-      sendJson(response, 200, { source: await readTestFile(root, path) });
+      sendJson(response, 200, { source: await readProjectFile(root, path) });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/unit-draft") {
+      const input = await readSelection(request);
+      const path = input?.source;
+      const runner = input?.runner;
+      const context = input?.context;
+      if (typeof path !== "string" || !knownSources.has(path) ||
+          (runner !== "vitest" && runner !== "jest")) {
+        sendJson(response, 400, { error: "Select a scanned source file and a unit test runner." });
+        return;
+      }
+      if (context !== undefined && (typeof context !== "string" || !knownFiles.has(context) ||
+          knownFiles.get(context) === "e2e" || posix.dirname(context) !== posix.dirname(path))) {
+        sendJson(response, 400, { error: "Choose a nearby unit test as the optional example." });
+        return;
+      }
+      if (draftBusy) {
+        sendJson(response, 409, { error: "A draft operation is already in progress." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        const { manifest } = await openProject(root);
+        const scan = await scanProject(root, manifest);
+        if (!scan.unit.runners.some((candidate) => candidate.id === runner)) {
+          sendJson(response, 409, { error: "The selected runner is no longer detected. Scan the project again." });
+          return;
+        }
+        const target = unitTestPath(path, new Set([...knownFiles.keys(), ...knownSources]));
+        const [source, example] = await Promise.all([
+          readProjectFile(root, path),
+          context === undefined ? undefined : readProjectFile(root, context),
+        ]);
+        const { draftUnitTest } = await import("./copilot.js");
+        const code = await draftUnitTest(path, source, {
+          runner,
+          target,
+          example: context !== undefined && example !== undefined ? { path: context, source: example } : undefined,
+        });
+        draft = { id: randomUUID(), path: target, content: code + "\n" };
+        sendJson(response, 201, draft);
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/unit-draft/save") {
+      const input = await readSelection(request);
+      if (draftBusy || !draft || input?.id !== draft.id) {
+        sendJson(response, 409, { error: "This draft is no longer available. Generate a new draft." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        await saveUnitDraft(root, draft);
+        const path = draft.path;
+        knownFiles.set(path, "unit");
+        draft = undefined;
+        sendJson(response, 201, { path });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        sendJson(response, 409, { error: "A file already uses this path. Scan again and generate a new draft." });
+      } finally {
+        draftBusy = false;
+      }
       return;
     }
     if (request.method !== "POST" || url.pathname !== "/api/run") {

@@ -45,7 +45,9 @@ node dist/cli.js dashboard --project examples/sample-next-app
 The command opens the dashboard at its local URL. Pass `--no-open` to print the URL and open it yourself. Keep the terminal running while using the dashboard.
 
 - **Scan project** refreshes runner detection and setup guidance after changes to the project's configuration.
+- **Generate a unit test** uses the selected Vitest or Jest setup. Choose a source file and, optionally, a nearby test as a style example. Copilot receives only those selected files as source context.
+- **Review new test** shows the proposed path and added lines. **Save test** creates a new test beside its source. If the normal test filename exists, the dashboard suggests a separate filename. After saving, run the project's unit script above. The file must match that runner's test discovery rules.
 - Select a unit or E2E script to run it from the project directory and stream its output. **Stop run** stops an active test process. The dashboard runs scripts with `CI=true` so compatible runners run once by default.
 - **Existing test files** lists common test filenames and previews their source. Files with no recognizable unit or E2E path are grouped under **Other test files**.
 
-The dashboard and test execution work without Copilot sign-in. Test generation and diff review in the dashboard are planned for later phases.
+Scanning, source preview, and test execution work without Copilot sign-in. Generation uses the Copilot CLI sign-in. E2E generation is planned for a later phase.

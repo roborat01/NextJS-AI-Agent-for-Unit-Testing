@@ -39,6 +39,45 @@
         </form>
       </section>
     </div>
+    <section class="panel draft" aria-labelledby="draft-title">
+      <div class="section-heading"><h2 id="draft-title">Generate a unit test</h2></div>
+      <form id="draft-form">
+        <div class="draft-fields">
+          <div>
+            <label for="source-filter">Filter source files</label>
+            <input type="search" id="source-filter" placeholder="Search by path" disabled>
+          </div>
+          <div>
+            <label for="draft-source">Source file</label>
+            <select id="draft-source" required disabled></select>
+          </div>
+          <div>
+            <label for="draft-runner">Unit test runner</label>
+            <select id="draft-runner" required disabled></select>
+          </div>
+          <div>
+            <label for="draft-context">Nearby test example <span class="optional">(optional)</span></label>
+            <select id="draft-context" disabled></select>
+          </div>
+        </div>
+        <div class="draft-actions">
+          <p id="draft-guidance">Scan the project to find source files and unit test runners.</p>
+          <button id="generate-unit" disabled>Generate draft</button>
+        </div>
+      </form>
+      <p id="draft-status" role="status" hidden></p>
+      <div id="draft-review" class="review" hidden>
+        <div class="section-heading">
+          <div><h3>Review new test</h3><code id="draft-path"></code></div>
+          <span id="draft-lines" class="status" data-state="ready"></span>
+        </div>
+        <pre id="draft-diff" tabindex="0" aria-label="Proposed test changes"></pre>
+        <div class="draft-actions">
+          <button type="button" class="secondary" id="discard-draft">Discard</button>
+          <button type="button" id="save-draft">Save test</button>
+        </div>
+      </div>
+    </section>
     <section class="panel console" aria-labelledby="console-title">
       <div class="section-heading">
         <div class="console-heading"><h2 id="console-title">Test output</h2><span class="status" id="run-state" role="status">Idle</span></div>

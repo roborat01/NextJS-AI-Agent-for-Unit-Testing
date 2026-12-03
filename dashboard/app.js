@@ -4,6 +4,12 @@ const output = byId("output");
 const stop = byId("stop");
 const refresh = byId("refresh");
 const filter = byId("file-filter");
+const sourceFilter = byId("source-filter");
+const sourceSelect = byId("draft-source");
+const runnerSelect = byId("draft-runner");
+const contextSelect = byId("draft-context");
+const generateButton = byId("generate-unit");
+const draftStatus = byId("draft-status");
 const forms = [...document.querySelectorAll("[data-type]")];
 const hashToken = location.hash.slice(1);
 if (hashToken) {
@@ -15,6 +21,8 @@ let project;
 let activeRun;
 let selectedFile;
 let previewRequest;
+let unitDraft;
+let draftBusy = false;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -144,6 +152,109 @@ function renderFiles() {
   if (!shown.length) list.append(element("p", query ? "No matching test files." : "No test files found."));
 }
 
+function fillSelect(select, options, placeholder, autoSelect = false) {
+  const previous = select.value;
+  select.replaceChildren(new Option(placeholder, ""));
+  for (const { label, value } of options) select.append(new Option(label, value));
+  if (options.some(({ value }) => value === previous)) select.value = previous;
+  else if (autoSelect && options.length === 1) select.value = options[0].value;
+}
+
+function renderDraftControls() {
+  const sources = project?.sources ?? [];
+  const matched = sources.filter((path) => path.toLowerCase().includes(sourceFilter.value.trim().toLowerCase()));
+  const runners = project?.scan.unit.runners ?? [];
+  fillSelect(sourceSelect, matched.map((path) => ({ label: path, value: path })), matched.length ? "Choose a source file" : "No source files found");
+  fillSelect(runnerSelect, runners.map(({ id, label }) => ({ label, value: id })), runners.length ? "Choose a runner" : "No unit runner found", true);
+
+  const directory = (path) => path.slice(0, path.lastIndexOf("/") + 1);
+  const nearby = sourceSelect.value
+    ? project.files.filter(({ path, type }) => type !== "e2e" && directory(path) === directory(sourceSelect.value))
+    : [];
+  fillSelect(contextSelect, nearby.map(({ path }) => ({ value: path, label: path })), "No example");
+
+  sourceFilter.disabled = draftBusy || sources.length === 0;
+  sourceSelect.disabled = draftBusy || matched.length === 0;
+  runnerSelect.disabled = draftBusy || runners.length === 0;
+  contextSelect.disabled = draftBusy || nearby.length === 0;
+  generateButton.disabled = draftBusy || !sourceSelect.value || !runnerSelect.value;
+  byId("save-draft").disabled = draftBusy || !unitDraft;
+  byId("discard-draft").disabled = draftBusy;
+  byId("draft-guidance").textContent = runners.length
+    ? "Copilot receives the selected source and optional example."
+    : "Set up Vitest or Jest, then scan again.";
+}
+
+function showDraftStatus(message, state = "") {
+  setStatus(draftStatus, state, message);
+  draftStatus.hidden = !message;
+}
+
+function showDraft(draft) {
+  unitDraft = draft;
+  byId("draft-review").hidden = !draft;
+  if (!draft) return;
+  const lines = draft.content.replace(/\n$/, "").split(/\r?\n/);
+  byId("draft-path").textContent = draft.path;
+  byId("draft-lines").textContent = `+${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+  byId("draft-diff").textContent = lines.map((line) => `+ ${line}`).join("\n");
+}
+
+async function generateUnitDraft(event) {
+  event.preventDefault();
+  if (generateButton.disabled) return;
+  const source = sourceSelect.value;
+  const runner = runnerSelect.value;
+  const context = contextSelect.value || undefined;
+  draftBusy = true;
+  renderDraftControls();
+  showDraftStatus("Generating with Copilot…");
+  try {
+    const response = await api("/api/unit-draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, runner, context }),
+    });
+    showDraft({ ...await response.json(), runner });
+    showDraftStatus("");
+  } catch (error) {
+    showDraftStatus(error.message, "failed");
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
+}
+
+async function saveDraft() {
+  if (draftBusy || !unitDraft) return;
+  const { id, runner } = unitDraft;
+  draftBusy = true;
+  renderDraftControls();
+  try {
+    const response = await api("/api/unit-draft/save", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    });
+    const { path } = await response.json();
+    showDraft(undefined);
+    await scan();
+    const scripts = project?.scan.unit.runners.find((item) => item.id === runner)?.scripts ?? [];
+    const select = byId("unit-script");
+    if (!scripts.includes(select.value)) {
+      select.value = scripts.length === 1 ? scripts[0] : "";
+    }
+    updateRunControls();
+    showDraftStatus(`Saved ${path}. Use the unit test script above to run your suite.`);
+    if (project?.files.some((file) => file.path === path)) await selectFile(path);
+  } catch (error) {
+    showDraftStatus(error.message, "failed");
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
+}
+
 async function scan() {
   refresh.disabled = true;
   showNotice("");
@@ -156,6 +267,7 @@ async function scan() {
     renderSetup("unit", unit, packageManager.name);
     renderSetup("e2e", e2e, packageManager.name);
     renderFiles();
+    renderDraftControls();
     if (selectedFile && project.files.some(({ path }) => path === selectedFile)) {
       selectFile(selectedFile);
     } else if (selectedFile) {
@@ -242,4 +354,15 @@ for (const form of forms) {
 stop.addEventListener("click", () => activeRun?.abort());
 refresh.addEventListener("click", scan);
 filter.addEventListener("input", renderFiles);
+sourceFilter.addEventListener("input", renderDraftControls);
+sourceSelect.addEventListener("change", renderDraftControls);
+runnerSelect.addEventListener("change", renderDraftControls);
+byId("draft-form").addEventListener("submit", generateUnitDraft);
+byId("save-draft").addEventListener("click", saveDraft);
+byId("discard-draft").addEventListener("click", () => {
+  showDraft(undefined);
+  showDraftStatus("");
+  renderDraftControls();
+  sourceSelect.focus();
+});
 scan();

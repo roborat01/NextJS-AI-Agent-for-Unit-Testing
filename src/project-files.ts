@@ -4,8 +4,9 @@ import { isAbsolute, join, relative, sep } from "node:path";
 const ignored = new Set(["node_modules", "coverage", "dist", "out", "build", "test-results", "playwright-report"]);
 const sourceExtension = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
 
-export async function listTestFiles(root: string) {
+export async function listProjectFiles(root: string) {
   const files: { path: string; type: "unit" | "e2e" | "other" }[] = [];
+  const sources: string[] = [];
   const folders = [root];
   while (folders.length > 0) {
     const folder = folders.pop()!;
@@ -22,23 +23,32 @@ export async function listTestFiles(root: string) {
       const testName = /\.(test|spec|cy)\./i.test(entry.name);
       if (testName || inFolder(/^__tests__$/)) {
         files.push({ path: segments.join("/"), type: e2e ? "e2e" : unit ? "unit" : "other" });
+      } else if (!/\.config\./i.test(entry.name) && !e2e) {
+        sources.push(segments.join("/"));
       }
     }
   }
-  return files.sort((a, b) => a.path.localeCompare(b.path));
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  sources.sort((a, b) => a.localeCompare(b));
+  return { files, sources };
 }
 
-export async function readTestFile(root: string, path: string): Promise<string> {
+export async function resolveProjectPath(root: string, path: string): Promise<string> {
   const resolved = await realpath(join(root, path));
   const location = relative(root, resolved);
   if (location === ".." || location.startsWith(`..${sep}`) || isAbsolute(location)) {
-    throw new Error("The test file is outside the selected project.");
+    throw new Error("The selected path is outside the project.");
   }
+  return resolved;
+}
+
+export async function readProjectFile(root: string, path: string): Promise<string> {
+  const resolved = await resolveProjectPath(root, path);
   const file = await open(resolved, "r");
   try {
     const maxBytes = 256 * 1024;
     const { size } = await file.stat();
-    if (size > maxBytes) throw new Error("This test file is too large to preview.");
+    if (size > maxBytes) throw new Error("The selected file is too large.");
     const buffer = Buffer.alloc(size);
     const { bytesRead } = await file.read(buffer);
     return buffer.toString("utf8", 0, bytesRead);
