@@ -20,6 +20,19 @@ npx next-test draft-unit lib/format-price.ts
 
 To try a reviewed draft, save it as `lib/format-price.test.ts` inside the sample app and run `npm run test:unit`.
 
+## Scan testing setup
+
+From the repository root, run:
+
+```sh
+npm run build
+node dist/cli.js scan --project examples/sample-next-app
+```
+
+From a Next.js app with the CLI installed, run `npx next-test scan`. Add `--json` for structured output. The scan runs locally without Copilot sign-in.
+
+The report shows evidence for Vitest, Jest, Playwright, and Cypress from declared dependencies, config files, and scripts. It reports unit and E2E readiness separately, flags competing runners or scripts for review, and suggests setup commands for missing runners. Readiness describes the detected configuration. Run your tests to verify the setup works.
+
 ## Planned dashboard
 
 The dashboard will show a project overview, a unit and E2E readiness checklist, and setup guidance tailored to the detected package manager and runners. Separate unit and E2E actions will lead to a proposed test diff, followed by save and run controls. A filterable test-file list, source viewer, and run output will support reviewing existing tests.

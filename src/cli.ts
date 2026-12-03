@@ -2,14 +2,20 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { openProject } from "./project.js";
+import { formatScan, scanProject } from "./scan.js";
 
-const usage = "Usage: next-test draft-unit <source-file> [--project <folder>]";
+const usage = [
+  "Usage: next-test scan [--project <folder>] [--json]",
+  "       next-test draft-unit <source-file> [--project <folder>]",
+].join("\n");
 
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
       help: { type: "boolean", short: "h" },
+      json: { type: "boolean" },
       project: { type: "string" },
     },
   });
@@ -20,7 +26,15 @@ async function main() {
   }
 
   const [command, sourcePath] = positionals;
-  if (command !== "draft-unit" || !sourcePath || positionals.length !== 2) {
+  const folder = values.project ?? process.cwd();
+  if (command === "scan" && positionals.length === 1) {
+    const { root, manifest } = await openProject(folder);
+    const scan = await scanProject(root, manifest);
+    console.log(values.json ? JSON.stringify(scan, null, 2) : formatScan(scan));
+    return;
+  }
+
+  if (command !== "draft-unit" || !sourcePath || positionals.length !== 2 || values.json) {
     throw new Error(usage);
   }
 
@@ -28,11 +42,7 @@ async function main() {
     throw new Error("Select a JavaScript or TypeScript source file.");
   }
 
-  const project = await realpath(values.project ?? process.cwd());
-  const manifest = JSON.parse(await readFile(resolve(project, "package.json"), "utf8"));
-  if (!manifest.dependencies?.next && !manifest.devDependencies?.next) {
-    throw new Error("The selected project must declare Next.js in package.json.");
-  }
+  const { root: project } = await openProject(folder);
 
   const file = await realpath(resolve(project, sourcePath));
   const relativePath = relative(project, file);
