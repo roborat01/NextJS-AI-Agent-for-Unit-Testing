@@ -26,6 +26,25 @@ interface E2eTestOptions {
   page?: { path: string; source: string };
 }
 
+const signInMessage = "Sign in to GitHub Copilot CLI and try again. Run: npx --package @github/copilot -- copilot login";
+
+function draftError(error: unknown): unknown {
+  if (!(error instanceof Error) || !("data" in error) || !error.data || typeof error.data !== "object") {
+    return error;
+  }
+  const { errorCode, errorType, statusCode } = error.data as Record<string, unknown>;
+  if (errorCode === "no_account" || errorType === "authentication" || statusCode === 401) {
+    return new Error(signInMessage, { cause: error });
+  }
+  if (errorCode === "ai_credit_soft_cap_exhausted" || errorType === "quota" || statusCode === 402) {
+    return new Error("Copilot reported a usage limit. Check your GitHub Copilot usage and try again when credits are available.", { cause: error });
+  }
+  if (errorType === "rate_limit" || statusCode === 429) {
+    return new Error("Copilot is temporarily rate-limited. Wait a little before generating another draft.", { cause: error });
+  }
+  return error;
+}
+
 export async function draftE2eTest(options: E2eTestOptions): Promise<string> {
   return requestDraft([
     "Draft one Playwright end-to-end test in TypeScript using @playwright/test.",
@@ -45,7 +64,7 @@ async function requestDraft(prompt: string[]): Promise<string> {
     await client.start();
     const auth = await client.getAuthStatus();
     if (!auth.isAuthenticated) {
-      throw new Error("Sign in to GitHub Copilot CLI, then retry this command.");
+      throw new Error(signInMessage);
     }
 
     const session = await client.createSession({
@@ -64,6 +83,8 @@ async function requestDraft(prompt: string[]): Promise<string> {
     }
 
     return content.replace(/^```[^\r\n]*\r?\n([\s\S]*?)\r?\n```$/, "$1");
+  } catch (error) {
+    throw draftError(error);
   } finally {
     await client.stop();
   }
