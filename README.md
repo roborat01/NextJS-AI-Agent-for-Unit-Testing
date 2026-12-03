@@ -18,7 +18,7 @@ npm install --no-save --package-lock=false ../../nextjs-test-agent-0.1.0.tgz
 npx next-test draft-unit lib/format-price.ts
 ```
 
-To try a reviewed draft, save it as `lib/format-price.test.ts` inside the sample app and run `npm run test:unit`.
+To try a reviewed draft alongside the sample test, save it as `lib/format-price.generated.test.ts` inside the sample app and run `npm run test:unit`.
 
 ## Scan testing setup
 
@@ -33,6 +33,19 @@ From a Next.js app with the CLI installed, run `npx next-test scan`. Add `--json
 
 The report shows evidence for Vitest, Jest, Playwright, and Cypress from declared dependencies, config files, and scripts. It reports unit and E2E readiness separately, flags competing runners or scripts for review, and suggests setup commands for missing runners. Readiness describes the detected configuration. Run your tests to verify the setup works.
 
-## Planned dashboard
+## Local dashboard
 
-The dashboard will show a project overview, a unit and E2E readiness checklist, and setup guidance tailored to the detected package manager and runners. Separate unit and E2E actions will lead to a proposed test diff, followed by save and run controls. A filterable test-file list, source viewer, and run output will support reviewing existing tests.
+From a Next.js app with the package installed, run `npx next-test dashboard`. To try the sample project from this repository:
+
+```sh
+npm run build
+node dist/cli.js dashboard --project examples/sample-next-app
+```
+
+The command opens the dashboard at its local URL. Pass `--no-open` to print the URL and open it yourself. Keep the terminal running while using the dashboard.
+
+- **Scan project** refreshes runner detection and setup guidance after changes to the project's configuration.
+- Select a unit or E2E script to run it from the project directory and stream its output. **Stop run** stops an active test process. The dashboard runs scripts with `CI=true` so compatible runners run once by default.
+- **Existing test files** lists common test filenames and previews their source. Files with no recognizable unit or E2E path are grouped under **Other test files**.
+
+The dashboard and test execution work without Copilot sign-in. Test generation and diff review in the dashboard are planned for later phases.

@@ -7,6 +7,7 @@ import { formatScan, scanProject } from "./scan.js";
 
 const usage = [
   "Usage: next-test scan [--project <folder>] [--json]",
+  "       next-test dashboard [--project <folder>] [--no-open]",
   "       next-test draft-unit <source-file> [--project <folder>]",
 ].join("\n");
 
@@ -16,6 +17,7 @@ async function main() {
     options: {
       help: { type: "boolean", short: "h" },
       json: { type: "boolean" },
+      "no-open": { type: "boolean" },
       project: { type: "string" },
     },
   });
@@ -27,14 +29,21 @@ async function main() {
 
   const [command, sourcePath] = positionals;
   const folder = values.project ?? process.cwd();
-  if (command === "scan" && positionals.length === 1) {
+  if (command === "dashboard" && positionals.length === 1 && !values.json) {
+    const { root } = await openProject(folder);
+    const { startDashboard } = await import("./dashboard.js");
+    await startDashboard(root, !values["no-open"]);
+    return;
+  }
+
+  if (command === "scan" && positionals.length === 1 && !values["no-open"]) {
     const { root, manifest } = await openProject(folder);
     const scan = await scanProject(root, manifest);
     console.log(values.json ? JSON.stringify(scan, null, 2) : formatScan(scan));
     return;
   }
 
-  if (command !== "draft-unit" || !sourcePath || positionals.length !== 2 || values.json) {
+  if (command !== "draft-unit" || !sourcePath || positionals.length !== 2 || values.json || values["no-open"]) {
     throw new Error(usage);
   }
 

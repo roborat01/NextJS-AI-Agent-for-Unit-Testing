@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Next.js Test Agent</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap brand">
+      <span class="brand-icon" aria-hidden="true">&gt;_</span>
+      <span>Next.js Test Agent</span>
+      <span id="manager" class="manager"></span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="page-heading">
+      <div><h1>Project overview</h1><p id="project">Loading project…</p></div>
+      <button type="button" class="secondary" id="refresh">Scan project</button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+    <div class="setup-grid" id="setups">
+      <section class="panel setup" id="unit" aria-labelledby="unit-title">
+        <div class="section-heading"><h2 id="unit-title">Unit tests</h2><span class="status" data-status></span></div>
+        <div data-details></div>
+        <form data-type="unit">
+          <label for="unit-script">Unit test script</label>
+          <div class="form-row"><select id="unit-script" required disabled></select><button disabled>Run unit tests</button></div>
+        </form>
+      </section>
+      <section class="panel setup" id="e2e" aria-labelledby="e2e-title">
+        <div class="section-heading"><h2 id="e2e-title">End-to-end tests</h2><span class="status" data-status></span></div>
+        <div data-details></div>
+        <form data-type="e2e">
+          <label for="e2e-script">E2E test script</label>
+          <div class="form-row"><select id="e2e-script" required disabled></select><button disabled>Run E2E tests</button></div>
+        </form>
+      </section>
+    </div>
+    <section class="panel console" aria-labelledby="console-title">
+      <div class="section-heading">
+        <div class="console-heading"><h2 id="console-title">Test output</h2><span class="status" id="run-state" role="status">Idle</span></div>
+        <button type="button" class="console-button" id="stop" disabled>Stop run</button>
+      </div>
+      <pre id="output" tabindex="0" aria-label="Test output">Choose a script to start a test run.</pre>
+    </section>
+    <section class="panel files" aria-labelledby="files-title">
+      <div class="section-heading"><h2 id="files-title">Existing test files</h2><span id="file-count"></span></div>
+      <div class="file-grid">
+        <div class="file-sidebar">
+          <label for="file-filter">Filter test files</label>
+          <input type="search" id="file-filter" placeholder="Search by path">
+          <div id="file-list"></div>
+        </div>
+        <div class="source">
+          <div id="source-path">Source preview</div>
+          <pre id="file-source" tabindex="0" aria-label="Test file source">Select a test file to view its source.</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

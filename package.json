@@ -7,7 +7,7 @@
   "bin": {
     "next-test": "dist/cli.js"
   },
-  "files": ["dist"],
+  "files": ["dist", "dashboard"],
   "engines": {
     "node": ">=22.12.0"
   },
