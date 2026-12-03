@@ -46,8 +46,13 @@ The command opens the dashboard at its local URL. Pass `--no-open` to print the 
 
 - **Scan project** refreshes runner detection and setup guidance after changes to the project's configuration.
 - **Generate a unit test** uses the selected Vitest or Jest setup. Choose a source file and, optionally, a nearby test as a style example. Copilot receives only those selected files as source context.
-- **Review new test** shows the proposed path and added lines. **Save test** creates a new test beside its source. If the normal test filename exists, the dashboard suggests a separate filename. After saving, run the project's unit script above. The file must match that runner's test discovery rules.
+- **Generate an end-to-end test** uses the project's Playwright setup. Enter a concrete starting route, a user flow, and an expected outcome. You can select a discovered App Router or Pages Router page to include its source as context. Verify the test folder matches the Playwright configuration, especially when `testDir` is computed or differs by browser project.
+- **Review new test** shows the proposed path and added lines. **Save test** places unit tests beside their source and E2E tests in the selected Playwright folder. If a test filename already exists, the dashboard suggests a separate filename. After saving, run the corresponding project script. The new file must match the runner's test discovery rules.
 - Select a unit or E2E script to run it from the project directory and stream its output. **Stop run** stops an active test process. The dashboard runs scripts with `CI=true` so compatible runners run once by default.
 - **Existing test files** lists common test filenames and previews their source. Files with no recognizable unit or E2E path are grouped under **Other test files**.
 
-Scanning, source preview, and test execution work without Copilot sign-in. Generation uses the Copilot CLI sign-in. E2E generation is planned for a later phase.
+Scanning, source preview, and test execution work without Copilot sign-in. Generation uses the Copilot CLI sign-in.
+
+### Try Playwright generation in the sample app
+
+Inside the sample app directory, run `npm install` and `npx playwright install chromium`. In the dashboard, select the home page as context, describe clicking **About**, and set the expected outcome to seeing the **About the sample store** heading. Review and save the draft, then select **Run E2E tests**. The sample Playwright config starts the app on port 3100 and uses that server as its `baseURL`.

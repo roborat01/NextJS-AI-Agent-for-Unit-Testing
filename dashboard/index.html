@@ -65,6 +65,36 @@
           <button id="generate-unit" disabled>Generate draft</button>
         </div>
       </form>
+      <div class="draft-divider"></div>
+      <h2 id="e2e-draft-title">Generate an end-to-end test</h2>
+      <form id="e2e-draft-form" aria-labelledby="e2e-draft-title">
+        <div class="e2e-fields">
+          <div>
+            <label for="e2e-page">Page source <span class="optional">(optional)</span></label>
+            <select id="e2e-page" disabled></select>
+          </div>
+          <div>
+            <label for="e2e-route">Starting route</label>
+            <input id="e2e-route" placeholder="/products" maxlength="500" required disabled>
+          </div>
+          <div>
+            <label for="e2e-directory">Playwright test folder</label>
+            <input id="e2e-directory" placeholder="tests/e2e" maxlength="240" required disabled>
+          </div>
+          <div class="flow-field">
+            <label for="e2e-flow">User flow</label>
+            <textarea id="e2e-flow" rows="2" maxlength="1500" placeholder="For example, click About from the home page." required disabled></textarea>
+          </div>
+          <div class="flow-field">
+            <label for="e2e-outcome">Expected outcome</label>
+            <textarea id="e2e-outcome" rows="2" maxlength="1000" placeholder="For example, the About heading is visible." required disabled></textarea>
+          </div>
+        </div>
+        <div class="draft-actions">
+          <p id="e2e-draft-guidance">Scan the project to check for Playwright.</p>
+          <button id="generate-e2e" disabled>Generate E2E draft</button>
+        </div>
+      </form>
       <p id="draft-status" role="status" hidden></p>
       <div id="draft-review" class="review" hidden>
         <div class="section-heading">

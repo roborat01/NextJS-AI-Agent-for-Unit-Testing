@@ -9,6 +9,12 @@ const sourceSelect = byId("draft-source");
 const runnerSelect = byId("draft-runner");
 const contextSelect = byId("draft-context");
 const generateButton = byId("generate-unit");
+const e2ePage = byId("e2e-page");
+const e2eRoute = byId("e2e-route");
+const e2eDirectory = byId("e2e-directory");
+const e2eFlow = byId("e2e-flow");
+const e2eOutcome = byId("e2e-outcome");
+const generateE2e = byId("generate-e2e");
 const draftStatus = byId("draft-status");
 const forms = [...document.querySelectorAll("[data-type]")];
 const hashToken = location.hash.slice(1);
@@ -21,7 +27,7 @@ let project;
 let activeRun;
 let selectedFile;
 let previewRequest;
-let unitDraft;
+let currentDraft;
 let draftBusy = false;
 
 async function api(path, options = {}) {
@@ -178,11 +184,26 @@ function renderDraftControls() {
   runnerSelect.disabled = draftBusy || runners.length === 0;
   contextSelect.disabled = draftBusy || nearby.length === 0;
   generateButton.disabled = draftBusy || !sourceSelect.value || !runnerSelect.value;
-  byId("save-draft").disabled = draftBusy || !unitDraft;
+  byId("save-draft").disabled = draftBusy || !currentDraft;
   byId("discard-draft").disabled = draftBusy;
   byId("draft-guidance").textContent = runners.length
     ? "Copilot receives the selected source and optional example."
     : "Set up Vitest or Jest, then scan again.";
+
+  const pages = project?.pages ?? [];
+  fillSelect(e2ePage, pages.map(({ path, source }) => ({ label: `${path} · ${source}`, value: source })), "Describe a route without page source");
+  updateE2eControls();
+}
+
+function updateE2eControls() {
+  const playwright = project?.scan.e2e.runners.some(({ id }) => id === "playwright");
+  const disabled = !playwright || draftBusy;
+  e2ePage.disabled = disabled || !project?.pages.length;
+  for (const field of [e2eRoute, e2eDirectory, e2eFlow, e2eOutcome]) field.disabled = disabled;
+  generateE2e.disabled = disabled || ![e2eRoute, e2eDirectory, e2eFlow, e2eOutcome].every((field) => field.value.trim());
+  byId("e2e-draft-guidance").textContent = playwright
+    ? "Use a concrete route and the folder from your Playwright config. Copilot receives the flow, expected outcome, and any selected page source."
+    : "Set up Playwright using the guidance above, then scan again.";
 }
 
 function showDraftStatus(message, state = "") {
@@ -191,7 +212,7 @@ function showDraftStatus(message, state = "") {
 }
 
 function showDraft(draft) {
-  unitDraft = draft;
+  currentDraft = draft;
   byId("draft-review").hidden = !draft;
   if (!draft) return;
   const lines = draft.content.replace(/\n$/, "").split(/\r?\n/);
@@ -200,20 +221,16 @@ function showDraft(draft) {
   byId("draft-diff").textContent = lines.map((line) => `+ ${line}`).join("\n");
 }
 
-async function generateUnitDraft(event) {
-  event.preventDefault();
-  if (generateButton.disabled) return;
-  const source = sourceSelect.value;
-  const runner = runnerSelect.value;
-  const context = contextSelect.value || undefined;
+async function generateDraft(type, input, runner) {
+  if (draftBusy) return;
   draftBusy = true;
   renderDraftControls();
   showDraftStatus("Generating with Copilot…");
   try {
-    const response = await api("/api/unit-draft", {
+    const response = await api(`/api/${type}-draft`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source, runner, context }),
+      body: JSON.stringify(input),
     });
     showDraft({ ...await response.json(), runner });
     showDraftStatus("");
@@ -226,12 +243,12 @@ async function generateUnitDraft(event) {
 }
 
 async function saveDraft() {
-  if (draftBusy || !unitDraft) return;
-  const { id, runner } = unitDraft;
+  if (draftBusy || !currentDraft) return;
+  const { id, runner, type } = currentDraft;
   draftBusy = true;
   renderDraftControls();
   try {
-    const response = await api("/api/unit-draft/save", {
+    const response = await api(`/api/${type}-draft/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
@@ -239,13 +256,13 @@ async function saveDraft() {
     const { path } = await response.json();
     showDraft(undefined);
     await scan();
-    const scripts = project?.scan.unit.runners.find((item) => item.id === runner)?.scripts ?? [];
-    const select = byId("unit-script");
+    const scripts = project?.scan[type].runners.find((item) => item.id === runner)?.scripts ?? [];
+    const select = byId(`${type}-script`);
     if (!scripts.includes(select.value)) {
       select.value = scripts.length === 1 ? scripts[0] : "";
     }
     updateRunControls();
-    showDraftStatus(`Saved ${path}. Use the unit test script above to run your suite.`);
+    showDraftStatus(`Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
     if (project?.files.some((file) => file.path === path)) await selectFile(path);
   } catch (error) {
     showDraftStatus(error.message, "failed");
@@ -260,6 +277,7 @@ async function scan() {
   showNotice("");
   try {
     project = await (await api("/api/project")).json();
+    if (!e2eDirectory.value) e2eDirectory.value = project.e2eDirectory;
     const { name, packageManager, unit, e2e } = project.scan;
     byId("project").textContent = name;
     byId("manager").textContent = packageManager.name ?? "Package manager needs review";
@@ -357,12 +375,32 @@ filter.addEventListener("input", renderFiles);
 sourceFilter.addEventListener("input", renderDraftControls);
 sourceSelect.addEventListener("change", renderDraftControls);
 runnerSelect.addEventListener("change", renderDraftControls);
-byId("draft-form").addEventListener("submit", generateUnitDraft);
+byId("draft-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (generateButton.disabled) return;
+  const runner = runnerSelect.value;
+  generateDraft("unit", { source: sourceSelect.value, runner, context: contextSelect.value || undefined }, runner);
+});
+e2ePage.addEventListener("change", () => {
+  const page = project.pages.find(({ source }) => source === e2ePage.value);
+  if (page) e2eRoute.value = page.path;
+  updateE2eControls();
+});
+byId("e2e-draft-form").addEventListener("input", updateE2eControls);
+byId("e2e-draft-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (generateE2e.disabled) return;
+  generateDraft("e2e", {
+    route: e2eRoute.value, flow: e2eFlow.value, outcome: e2eOutcome.value,
+    directory: e2eDirectory.value, page: e2ePage.value || undefined,
+  }, "playwright");
+});
 byId("save-draft").addEventListener("click", saveDraft);
 byId("discard-draft").addEventListener("click", () => {
+  const field = currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
   showDraft(undefined);
   showDraftStatus("");
   renderDraftControls();
-  sourceSelect.focus();
+  field.focus();
 });
 scan();

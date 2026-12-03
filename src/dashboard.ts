@@ -7,7 +7,8 @@ import { stripVTControlCharacters } from "node:util";
 import { openProject } from "./project.js";
 import { scanProject } from "./scan.js";
 import { listProjectFiles, readProjectFile } from "./project-files.js";
-import { saveUnitDraft, unitTestPath, type UnitDraft } from "./unit-draft.js";
+import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirectory } from "./e2e-project.js";
+import { saveTestDraft, unitTestPath, type TestDraft } from "./test-draft.js";
 
 const host = "127.0.0.1";
 const assets = {
@@ -57,7 +58,8 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   let active: ChildProcess | undefined;
   let knownFiles = new Map<string, string>();
   let knownSources = new Set<string>();
-  let draft: UnitDraft | undefined;
+  let routes = new Map<string, string>();
+  let draft: TestDraft | undefined;
   let draftBusy = false;
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -89,7 +91,11 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       const [scan, { files, sources }] = await Promise.all([scanProject(root, manifest), listProjectFiles(root)]);
       knownFiles = new Map(files.map((file) => [file.path, file.type]));
       knownSources = new Set(sources);
-      sendJson(response, 200, { scan, files, sources });
+      const pages = discoverRoutes(sources);
+      routes = new Map(pages.map((route) => [route.source, route.path]));
+      const playwright = scan.e2e.runners.find((runner) => runner.id === "playwright");
+      const e2eDirectory = await suggestE2eDirectory(root, playwright?.configs ?? []);
+      sendJson(response, 200, { scan, files, sources, pages, e2eDirectory });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/file") {
@@ -139,24 +145,63 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           target,
           example: context !== undefined && example !== undefined ? { path: context, source: example } : undefined,
         });
-        draft = { id: randomUUID(), path: target, content: code + "\n" };
+        draft = { id: randomUUID(), type: "unit", path: target, content: code + "\n" };
         sendJson(response, 201, draft);
       } finally {
         draftBusy = false;
       }
       return;
     }
-    if (request.method === "POST" && url.pathname === "/api/unit-draft/save") {
+    if (request.method === "POST" && url.pathname === "/api/e2e-draft") {
       const input = await readSelection(request);
-      if (draftBusy || !draft || input?.id !== draft.id) {
+      const route = typeof input?.route === "string" ? input.route.trim() : "";
+      const flow = typeof input?.flow === "string" ? input.flow.trim() : "";
+      const outcome = typeof input?.outcome === "string" ? input.outcome.trim() : "";
+      const directory = typeof input?.directory === "string" ? normalizeTestDirectory(input.directory) : undefined;
+      const page = input?.page;
+      if (!route.startsWith("/") || route.startsWith("//") || /[\s\\[\]]/.test(route) || route.length > 500 ||
+          !flow || flow.length > 1500 || !outcome || outcome.length > 1000 || !directory) {
+        sendJson(response, 400, { error: "Provide a concrete app route, a project-relative test folder, a user flow, and an expected outcome." });
+        return;
+      }
+      if (page !== undefined && (typeof page !== "string" || !routes.has(page))) {
+        sendJson(response, 400, { error: "Choose a discovered page for optional route context." });
+        return;
+      }
+      if (draftBusy) {
+        sendJson(response, 409, { error: "A draft operation is already in progress." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        const { manifest } = await openProject(root);
+        const scan = await scanProject(root, manifest);
+        if (!scan.e2e.runners.some((runner) => runner.id === "playwright")) {
+          sendJson(response, 409, { error: "Set up Playwright in the project, then scan again." });
+          return;
+        }
+        const target = e2eTestPath(directory, typeof page === "string" ? routes.get(page) ?? route : route, knownFiles.keys());
+        const pageContext = typeof page === "string" ? { path: page, source: await readProjectFile(root, page) } : undefined;
+        const { draftE2eTest } = await import("./copilot.js");
+        const code = await draftE2eTest({ route, flow, outcome, target, page: pageContext });
+        draft = { id: randomUUID(), type: "e2e", path: target, content: code + "\n" };
+        sendJson(response, 201, draft);
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && ["/api/unit-draft/save", "/api/e2e-draft/save"].includes(url.pathname)) {
+      const input = await readSelection(request);
+      if (draftBusy || !draft || input?.id !== draft.id || url.pathname !== `/api/${draft.type}-draft/save`) {
         sendJson(response, 409, { error: "This draft is no longer available. Generate a new draft." });
         return;
       }
       draftBusy = true;
       try {
-        await saveUnitDraft(root, draft);
+        await saveTestDraft(root, draft);
         const path = draft.path;
-        knownFiles.set(path, "unit");
+        knownFiles.set(path, draft.type);
         draft = undefined;
         sendJson(response, 201, { path });
       } catch (error) {
@@ -201,7 +246,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       cwd: root,
       detached: !windows,
       windowsHide: true,
-      env: { ...process.env, CI: "true", FORCE_COLOR: "0" },
+      env: { ...process.env, CI: "true" },
       stdio: ["ignore", "pipe", "pipe"],
     };
     // Windows npm and pnpm launchers can be .cmd files. Interpolation uses only validated names.

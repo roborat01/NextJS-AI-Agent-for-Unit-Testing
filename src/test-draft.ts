@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { link, open, unlink } from "node:fs/promises";
-import { posix, join } from "node:path";
+import { link, mkdir, open, unlink } from "node:fs/promises";
+import { posix, join, relative } from "node:path";
 import { resolveProjectPath } from "./project-files.js";
 
-export interface UnitDraft {
+export interface TestDraft {
   id: string;
+  type: "unit" | "e2e";
   path: string;
   content: string;
 }
@@ -21,8 +22,24 @@ export function unitTestPath(source: string, existing: Set<string>): string {
   return target;
 }
 
-export async function saveUnitDraft(root: string, draft: UnitDraft): Promise<void> {
-  const dir = await resolveProjectPath(root, posix.dirname(draft.path));
+async function prepareDirectory(root: string, path: string): Promise<string> {
+  let dir = root;
+  if (path === ".") return dir;
+  for (const segment of path.split("/")) {
+    const child = join(dir, segment);
+    try {
+      await mkdir(child);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    dir = await resolveProjectPath(root, relative(root, child));
+  }
+  return dir;
+}
+
+export async function saveTestDraft(root: string, draft: TestDraft): Promise<void> {
+  const parent = posix.dirname(draft.path);
+  const dir = draft.type === "e2e" ? await prepareDirectory(root, parent) : await resolveProjectPath(root, parent);
   const target = join(dir, posix.basename(draft.path));
   const temporary = join(dir, `.next-test-${randomUUID()}.tmp`);
   const file = await open(temporary, "wx");
