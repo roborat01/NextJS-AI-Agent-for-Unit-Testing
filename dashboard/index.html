@@ -28,6 +28,7 @@
         <form data-type="unit">
           <label for="unit-script">Unit test script</label>
           <div class="form-row"><select id="unit-script" required disabled></select><button disabled>Run unit tests</button></div>
+          <button type="button" class="secondary coverage-button" id="run-coverage" disabled>Run with coverage</button>
         </form>
       </section>
       <section class="panel setup" id="e2e" aria-labelledby="e2e-title">
@@ -98,7 +99,7 @@
       <p id="draft-status" role="status" hidden></p>
       <div id="draft-review" class="review" hidden>
         <div class="section-heading">
-          <div><h3>Review new test</h3><code id="draft-path"></code></div>
+          <div><h3 id="draft-review-title">Review new test</h3><code id="draft-path"></code></div>
           <span id="draft-lines" class="status" data-state="ready"></span>
         </div>
         <pre id="draft-diff" tabindex="0" aria-label="Proposed test changes"></pre>
@@ -125,6 +126,11 @@
         </div>
         <div class="source">
           <div id="source-path">Source preview</div>
+          <form id="analysis-form">
+            <label for="analysis-instructions">Review instructions <span class="optional">(optional)</span></label>
+            <textarea id="analysis-instructions" rows="2" maxlength="1500" placeholder="For example, give the scenarios more descriptive names." disabled></textarea>
+            <button id="analyze-test" type="submit" class="secondary" disabled>Analyze test</button>
+          </form>
           <pre id="file-source" tabindex="0" aria-label="Test file source">Select a test file to view its source.</pre>
         </div>
       </div>

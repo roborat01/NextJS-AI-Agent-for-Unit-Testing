@@ -35,6 +35,8 @@ The command opens the dashboard in your browser. Pass `--no-open` to open the pr
 
 - For a **unit test**, choose a source file and a detected Vitest or Jest runner. You can include a nearby test as a style example.
 - For an **E2E test**, enter a concrete starting route, a user flow, and the expected outcome. You can include a discovered page's source as context. Confirm that the destination folder matches your Playwright configuration, especially if `testDir` is computed or differs by browser project.
+- **Run with coverage** streams Jest or Vitest coverage using the selected compatible unit script. For compound scripts, add a dedicated script such as `jest --coverage` or `vitest run --coverage` and scan again. Vitest requires a coverage provider that matches its version.
+- To improve an existing test, select it in **Existing test files**, optionally enter review instructions, then choose **Analyze test**. Review the proposed changes and select **Apply changes** to update the file. If the file changes while you review, analyze it again before applying.
 - **Save test** puts unit tests beside their source and E2E tests in the selected Playwright folder. It preserves existing files. The new path must match your runner's discovery rules.
 - **Stop run** stops an active test process. The dashboard runs scripts with `CI=true` so compatible runners run once by default.
 

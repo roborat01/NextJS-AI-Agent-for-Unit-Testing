@@ -8,7 +8,7 @@ import { openProject } from "./project.js";
 import { scanProject } from "./scan.js";
 import { listProjectFiles, readProjectFile } from "./project-files.js";
 import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirectory } from "./e2e-project.js";
-import { saveTestDraft, unitTestPath, type TestDraft } from "./test-draft.js";
+import { saveTestDraft, StaleTestError, unitTestPath, type TestDraft } from "./test-draft.js";
 
 const host = "127.0.0.1";
 const assets = {
@@ -191,7 +191,38 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       }
       return;
     }
-    if (request.method === "POST" && ["/api/unit-draft/save", "/api/e2e-draft/save"].includes(url.pathname)) {
+    if (request.method === "POST" && url.pathname === "/api/review-draft") {
+      const input = await readSelection(request);
+      const path = input?.path;
+      const instructions = typeof input?.instructions === "string" ? input.instructions.trim() : "";
+      if (typeof path !== "string" || !knownFiles.has(path) || instructions.length > 1500) {
+        sendJson(response, 400, { error: "Select a discovered test file and enter up to 1,500 characters of instructions." });
+        return;
+      }
+      if (draftBusy) {
+        sendJson(response, 409, { error: "A draft operation is already in progress." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        const original = await readProjectFile(root, path);
+        const { reviewExistingTest } = await import("./copilot.js");
+        const code = await reviewExistingTest(path, original, instructions || "Improve clarity and maintainability.");
+        if (code.replaceAll("\r\n", "\n").trim() === original.replaceAll("\r\n", "\n").trim()) {
+          draft = undefined;
+          sendJson(response, 200, { unchanged: true });
+          return;
+        }
+        const newline = original.includes("\r\n") ? "\r\n" : "\n";
+        const content = code.replace(/\r?\n/g, newline) + (original.endsWith("\n") ? newline : "");
+        draft = { id: randomUUID(), type: "review", path, content, original };
+        sendJson(response, 201, draft);
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && ["/api/unit-draft/save", "/api/e2e-draft/save", "/api/review-draft/save"].includes(url.pathname)) {
       const input = await readSelection(request);
       if (draftBusy || !draft || input?.id !== draft.id || url.pathname !== `/api/${draft.type}-draft/save`) {
         sendJson(response, 409, { error: "This draft is no longer available. Generate a new draft." });
@@ -201,10 +232,14 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       try {
         await saveTestDraft(root, draft);
         const path = draft.path;
-        knownFiles.set(path, draft.type);
+        if (draft.type !== "review") knownFiles.set(path, draft.type);
         draft = undefined;
         sendJson(response, 201, { path });
       } catch (error) {
+        if (error instanceof StaleTestError) {
+          sendJson(response, 409, { error: error.message });
+          return;
+        }
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         sendJson(response, 409, { error: "A file already uses this path. Scan again and generate a new draft." });
       } finally {
@@ -220,6 +255,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
     const selection = await readSelection(request);
     const type = selection?.type;
     const script = selection?.script;
+    const coverage = selection?.coverage === true;
     if ((type !== "unit" && type !== "e2e") ||
         typeof script !== "string" || !/^[a-z\d][\w.:-]*$/i.test(script)) {
       sendJson(response, 400, { error: "Choose a test script from the dashboard." });
@@ -234,13 +270,23 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       sendJson(response, 409, { error: "Refresh the project and select an available test script and package manager." });
       return;
     }
+    const coverageMode = coverage && type === "unit" ? scan.coverageScripts[script] : undefined;
+    if (coverage && !coverageMode) {
+      sendJson(response, 409, { error: "Select a Jest or Vitest script that supports coverage." });
+      return;
+    }
     if (response.destroyed) return;
     if (active) {
       sendJson(response, 409, { error: "A test run is already in progress." });
       return;
     }
 
-    const command = `${manager} run ${script}`;
+    const args = ["run", script];
+    if (coverageMode === "append") {
+      if (manager === "npm") args.push("--");
+      args.push("--coverage");
+    }
+    const command = [manager, ...args].join(" ");
     const windows = process.platform === "win32";
     const options: SpawnOptions = {
       cwd: root,
@@ -252,7 +298,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
     // Windows npm and pnpm launchers can be .cmd files. Interpolation uses only validated names.
     const child = windows
       ? spawn(command, { ...options, shell: true })
-      : spawn(manager, ["run", script], options);
+      : spawn(manager, args, options);
     active = child;
     response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
     const event = (data: object) => !response.destroyed && response.write(JSON.stringify(data) + "\n");

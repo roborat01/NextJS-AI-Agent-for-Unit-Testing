@@ -45,6 +45,7 @@ select, input, textarea { width: 100%; min-width: 0; padding: .35rem .6rem; colo
 textarea { resize: vertical; }
 select { appearance: none; padding-right: 1.9rem; background-image: linear-gradient(45deg, transparent 50%, #4b5d75 50%), linear-gradient(135deg, #4b5d75 50%, transparent 50%); background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 .form-row button { flex-shrink: 0; }
+.coverage-button { margin-top: .55rem; }
 .status { display: inline-block; padding: .25rem .55rem; font-size: .875rem; font-weight: 650; line-height: 1.25; border-radius: .35rem; color: #3d506d; background: #e9eef6; }
 .status:empty { display: none; }
 .status[data-state="ready"], .status[data-state="passed"] { color: #126047; background: #dff5e9; }
@@ -71,6 +72,9 @@ select { appearance: none; padding-right: 1.9rem; background-image: linear-gradi
 #draft-path { color: var(--muted); font: .875rem var(--code); overflow-wrap: anywhere; }
 #draft-lines { flex-shrink: 0; }
 #draft-diff { color: #155338; background: #edf8f0; border-top: 1px solid #d6ebdf; max-height: 24rem; }
+#draft-diff[data-review="true"] { background: #f6f8fc; color: var(--muted); }
+.diff-removed { color: #842a20; background: #fde9e3; }
+.diff-added { color: #155338; background: #dff5e9; }
 .console, .files { margin-top: 1rem; }
 .console { background: #131e31; border-color: #131e31; color: #e6eefc; }
 .console > .section-heading, .files > .section-heading { padding: .85rem 1.25rem; border-bottom: 1px solid var(--border); }
@@ -87,6 +91,8 @@ pre { font: .875rem/1.55 var(--code); margin: 0; padding: 1rem 1.25rem; overflow
 .file-button:hover, .file-button[aria-pressed="true"] { background: #e6efff; }
 .file-group { margin: .65rem 0 .1rem; font-size: .875rem; font-weight: 650; }
 #source-path { padding: .6rem 1.25rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+#analysis-form { padding: .75rem 1.25rem; border-bottom: 1px solid var(--border); }
+#analyze-test { margin-top: .35rem; }
 #file-source { min-height: 10rem; max-height: 24rem; }
 @media (max-width: 48rem) {
   .wrap { width: calc(100% - 1.5rem); }

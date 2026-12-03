@@ -1,13 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, open, unlink } from "node:fs/promises";
+import { link, mkdir, open, rename, stat, unlink } from "node:fs/promises";
 import { posix, join, relative } from "node:path";
-import { resolveProjectPath } from "./project-files.js";
+import { readProjectFile, resolveProjectPath } from "./project-files.js";
 
 export interface TestDraft {
   id: string;
-  type: "unit" | "e2e";
+  type: "unit" | "e2e" | "review";
   path: string;
   content: string;
+  original?: string;
+}
+
+export class StaleTestError extends Error {
+  constructor() {
+    super("This test changed after analysis. Open it again and request a new review.");
+  }
 }
 
 export function unitTestPath(source: string, existing: Set<string>): string {
@@ -41,15 +48,24 @@ export async function saveTestDraft(root: string, draft: TestDraft): Promise<voi
   const parent = posix.dirname(draft.path);
   const dir = draft.type === "e2e" ? await prepareDirectory(root, parent) : await resolveProjectPath(root, parent);
   const target = join(dir, posix.basename(draft.path));
+  const review = draft.type === "review";
+  const mode = review ? (await stat(await resolveProjectPath(root, draft.path))).mode : undefined;
   const temporary = join(dir, `.next-test-${randomUUID()}.tmp`);
-  const file = await open(temporary, "wx");
+  const file = await open(temporary, "wx", mode);
   try {
     try {
       await file.writeFile(draft.content);
     } finally {
       await file.close();
     }
-    await link(temporary, target);
+    if (review) {
+      if (await readProjectFile(root, draft.path) !== draft.original) {
+        throw new StaleTestError();
+      }
+      await rename(temporary, target);
+    } else {
+      await link(temporary, target);
+    }
   } finally {
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;

@@ -35,7 +35,28 @@ const execPlaywright: Record<PackageManager, string> = {
   bun: "bunx playwright",
 };
 
-const scriptPrefix = /^(?:(?:cross-env\s+)?(?:\w+=\S+\s+)+)?(?:(?:(?:npm|pnpm|bun|yarn)\s+exec|yarn\s+dlx|pnpm\s+dlx|npx|bunx|pnpm|yarn)\s+(?:--\s+)?)?/;
+const environmentPrefix = /^(?:cross-env\s+)?(?:\w+=\S+\s+)+/;
+const launcherPrefix = /^(?:(?:npm|pnpm|bun|yarn)\s+exec|yarn\s+dlx|pnpm\s+dlx|npx|bunx|pnpm|yarn)\s+(?:--\s+)?/;
+
+function runnerCommand(command: string) {
+  return command.trim().replace(environmentPrefix, "").replace(launcherPrefix, "");
+}
+
+function findCoverageScripts(scripts: ProjectManifest["scripts"] = {}) {
+  const modes: Record<string, "configured" | "append"> = Object.create(null);
+  for (const [name, command] of Object.entries(scripts)) {
+    const direct = command.trim().replace(environmentPrefix, "");
+    const run = direct.replace(launcherPrefix, "");
+    if (!/^(vitest|jest)(?:\s|$)/.test(run) || /[;&|\r\n<>]/.test(direct)) continue;
+    if (/(?:^|\s)--coverage(?:\.enabled)?(?:=true)?(?=\s|$)/.test(run)) {
+      modes[name] = "configured";
+    } else if (run === direct && !/(?:^|\s)--(?:no-)?coverage(?:[.=\s]|$)|(?:^|\s)--(?:\s|$)/.test(run) &&
+        !/^vitest\s+(?:list|init|related|bench)(?:\s|$)/.test(run)) {
+      modes[name] = "append";
+    }
+  }
+  return modes;
+}
 
 function declaredManager(manifest: ProjectManifest): PackageManager | undefined {
   const name = manifest.packageManager?.split("@")[0];
@@ -80,7 +101,7 @@ function getRunnerEvidence(runner: (typeof runners)[number], manifest: ProjectMa
 
   const scripts = Object.entries(manifest.scripts ?? {})
     .filter(([, command]) => command.split(/&&|\|\||;/).some((part) =>
-      runner.script.test(part.trim().replace(scriptPrefix, "")),
+      runner.script.test(runnerCommand(part)),
     ))
     .map(([name]) => name);
   const declared = Boolean(manifest.dependencies?.[runner.dependency] ?? manifest.devDependencies?.[runner.dependency]);
@@ -162,6 +183,7 @@ export async function scanProject(root: string, manifest: ProjectManifest) {
     packageManager,
     unit: describeSetup("unit", evidence, manifest, packageManager.name),
     e2e: describeSetup("e2e", evidence, manifest, packageManager.name),
+    coverageScripts: findCoverageScripts(manifest.scripts),
   };
 }
 

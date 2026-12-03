@@ -4,6 +4,9 @@ const output = byId("output");
 const stop = byId("stop");
 const refresh = byId("refresh");
 const filter = byId("file-filter");
+const coverageButton = byId("run-coverage");
+const analysisButton = byId("analyze-test");
+const analysisInstructions = byId("analysis-instructions");
 const sourceFilter = byId("source-filter");
 const sourceSelect = byId("draft-source");
 const runnerSelect = byId("draft-runner");
@@ -64,6 +67,10 @@ function updateRunControls() {
     form.querySelector("button").disabled = Boolean(activeRun) || select.disabled || !select.value;
   }
   stop.disabled = !activeRun;
+  const unit = byId("unit-script");
+  const available = !unit.disabled && Boolean(project?.scan.coverageScripts[unit.value]);
+  coverageButton.disabled = Boolean(activeRun) || !available;
+  coverageButton.title = available ? "" : "Select a compatible Jest or Vitest script";
 }
 
 function renderSetup(type, setup, manager) {
@@ -116,6 +123,7 @@ function renderSetup(type, setup, manager) {
 
 async function selectFile(path) {
   selectedFile = path;
+  updateAnalysisControls();
   previewRequest?.abort();
   const controller = new AbortController();
   previewRequest = controller;
@@ -193,6 +201,12 @@ function renderDraftControls() {
   const pages = project?.pages ?? [];
   fillSelect(e2ePage, pages.map(({ path, source }) => ({ label: `${path} · ${source}`, value: source })), "Describe a route without page source");
   updateE2eControls();
+  updateAnalysisControls();
+}
+
+function updateAnalysisControls() {
+  analysisInstructions.disabled = draftBusy || !selectedFile;
+  analysisButton.disabled = analysisInstructions.disabled;
 }
 
 function updateE2eControls() {
@@ -215,25 +229,65 @@ function showDraft(draft) {
   currentDraft = draft;
   byId("draft-review").hidden = !draft;
   if (!draft) return;
+  const review = draft.type === "review";
+  byId("draft-review-title").textContent = review ? "Review test changes" : "Review new test";
+  byId("save-draft").textContent = review ? "Apply changes" : "Save test";
   const lines = draft.content.replace(/\n$/, "").split(/\r?\n/);
   byId("draft-path").textContent = draft.path;
-  byId("draft-lines").textContent = `+${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
-  byId("draft-diff").textContent = lines.map((line) => `+ ${line}`).join("\n");
+  const diff = byId("draft-diff");
+  diff.dataset.review = String(review);
+  if (!review) {
+    byId("draft-lines").textContent = `+${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+    diff.textContent = lines.map((line) => `+ ${line}`).join("\n");
+    return;
+  }
+
+  const original = draft.original.replace(/\n$/, "").split(/\r?\n/);
+  let start = 0;
+  while (start < Math.min(original.length, lines.length) && original[start] === lines[start]) start++;
+  let oldEnd = original.length;
+  let newEnd = lines.length;
+  while (oldEnd > start && newEnd > start && original[oldEnd - 1] === lines[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  const block = (kind, rows) => {
+    const prefix = kind === "removed" ? "- " : "+ ";
+    const span = element("span", rows.map((line) => prefix + line + "\n").join(""));
+    span.className = `diff-${kind}`;
+    return span;
+  };
+  byId("draft-lines").textContent = `−${oldEnd - start} / +${newEnd - start}`;
+  diff.replaceChildren(
+    ...original.slice(Math.max(0, start - 2), start).map((line) => `  ${line}\n`),
+    block("removed", original.slice(start, oldEnd)),
+    block("added", lines.slice(start, newEnd)),
+    ...lines.slice(newEnd, newEnd + 2).map((line) => `  ${line}\n`),
+  );
 }
 
 async function generateDraft(type, input, runner) {
   if (draftBusy) return;
   draftBusy = true;
   renderDraftControls();
-  showDraftStatus("Generating with Copilot…");
+  const review = type === "review";
+  showDraftStatus(review ? "Analyzing with Copilot…" : "Generating with Copilot…");
+  if (review) draftStatus.scrollIntoView({ block: "nearest" });
   try {
     const response = await api(`/api/${type}-draft`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     });
-    showDraft({ ...await response.json(), runner });
-    showDraftStatus("");
+    const result = await response.json();
+    if (result.unchanged) {
+      showDraft(undefined);
+      showDraftStatus("Copilot suggested no changes.");
+    } else {
+      showDraft({ ...result, runner });
+      showDraftStatus("");
+      if (review) byId("draft-diff").focus();
+    }
   } catch (error) {
     showDraftStatus(error.message, "failed");
   } finally {
@@ -256,13 +310,17 @@ async function saveDraft() {
     const { path } = await response.json();
     showDraft(undefined);
     await scan();
-    const scripts = project?.scan[type].runners.find((item) => item.id === runner)?.scripts ?? [];
-    const select = byId(`${type}-script`);
-    if (!scripts.includes(select.value)) {
-      select.value = scripts.length === 1 ? scripts[0] : "";
+    if (type === "review") {
+      showDraftStatus(`Applied changes to ${path}.`);
+    } else {
+      const scripts = project?.scan[type].runners.find((item) => item.id === runner)?.scripts ?? [];
+      const select = byId(`${type}-script`);
+      if (!scripts.includes(select.value)) {
+        select.value = scripts.length === 1 ? scripts[0] : "";
+      }
+      showDraftStatus(`Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
     }
     updateRunControls();
-    showDraftStatus(`Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
     if (project?.files.some((file) => file.path === path)) await selectFile(path);
   } catch (error) {
     showDraftStatus(error.message, "failed");
@@ -291,6 +349,7 @@ async function scan() {
     } else if (selectedFile) {
       previewRequest?.abort();
       selectedFile = undefined;
+      updateAnalysisControls();
       byId("source-path").textContent = "Source preview";
       byId("file-source").textContent = "Select a test file to view its source.";
     }
@@ -309,7 +368,7 @@ function appendOutput(text) {
   if (atBottom) output.scrollTop = output.scrollHeight;
 }
 
-async function runTest(type, script) {
+async function runTest(type, script, coverage = false) {
   if (activeRun || !script) return;
   const controller = new AbortController();
   activeRun = controller;
@@ -322,7 +381,7 @@ async function runTest(type, script) {
     const response = await api("/api/run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type, script }),
+      body: JSON.stringify({ type, script, coverage }),
       signal: controller.signal,
     });
     let pending = "";
@@ -370,6 +429,12 @@ for (const form of forms) {
   });
 }
 stop.addEventListener("click", () => activeRun?.abort());
+coverageButton.addEventListener("click", () => runTest("unit", byId("unit-script").value, true));
+byId("analysis-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (analysisButton.disabled) return;
+  generateDraft("review", { path: selectedFile, instructions: analysisInstructions.value });
+});
 refresh.addEventListener("click", scan);
 filter.addEventListener("input", renderFiles);
 sourceFilter.addEventListener("input", renderDraftControls);
@@ -397,7 +462,7 @@ byId("e2e-draft-form").addEventListener("submit", (event) => {
 });
 byId("save-draft").addEventListener("click", saveDraft);
 byId("discard-draft").addEventListener("click", () => {
-  const field = currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
+  const field = currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
   showDraft(undefined);
   showDraftStatus("");
   renderDraftControls();
