@@ -107,6 +107,8 @@ Keep the tarball at a project-relative path available to other developers if the
 
 Open **Documentation** from the dashboard header for copyable Windows PowerShell commands, the workflow and sequence diagrams, and troubleshooting steps.
 
+From the library repository root, run `npm.cmd run docs` to build and launch the dashboard for the bundled sample. Then select **Documentation** in the header.
+
 1. Choose the **Unit tests** or **End-to-end tests** tab. Each tab shows its own readiness checklist, scripts, drafts, test files, and output. If a runner is missing, follow the setup steps for your package manager, then select **Scan project**.
 2. Select a script and run your existing suite. The console shows its output and exit result.
 3. To generate tests, sign in to GitHub Copilot CLI once from the Windows account that launches the dashboard. Run `npx.cmd --package @github/copilot -- copilot login` and authorize in your browser. The Copilot SDK reuses this sign-in. [Copilot CLI sign-in guide](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli)

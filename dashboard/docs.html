@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documentation · Next.js Test Agent</title>
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/docs.css">
   <script type="module" src="/docs.js"></script>
@@ -27,13 +28,34 @@
     <div class="docs-layout">
       <nav class="docs-contents" aria-label="On this page">
         <h2>On this page</h2>
+        <a href="#use-cases">What you can do today</a>
         <a href="#install">Install and launch</a>
         <a href="#workflow">How it works</a>
         <a href="#features">Testing features</a>
         <a href="#commands">CLI commands</a>
         <a href="#troubleshooting">Troubleshooting</a>
+        <a href="#roadmap">Planned improvements</a>
       </nav>
       <div class="docs-content">
+        <section class="panel docs-section" id="use-cases" aria-labelledby="use-cases-title">
+          <h2 id="use-cases-title">What you can do today</h2>
+          <div class="use-cases">
+            <article>
+              <h3>Build on working tests</h3>
+              <p>Run the project’s existing suite to establish a baseline. When drafting a unit test, choose a nearby passing test as an example so the draft can follow its fixtures and conventions.</p>
+            </article>
+            <article>
+              <h3>Investigate a failing test</h3>
+              <p>Read the failure in <strong>Test output</strong>. Open the test under <strong>Existing test files</strong> and paste the relevant error into <strong>Review instructions</strong>. Inspect the suggested test diff, then rerun the suite if you apply it.</p>
+            </article>
+            <article>
+              <h3>Find gaps to test</h3>
+              <p>Scan for routes, components, hooks, and API endpoints. Use <strong>Run with coverage</strong> on a compatible unit script, then use the report to choose an uncovered case to test.</p>
+            </article>
+          </div>
+          <p>These workflows use your existing runners. For planned help with application code and automated failure diagnosis, see the <a href="#roadmap">roadmap</a>.</p>
+        </section>
+
         <section class="panel docs-section" id="install" aria-labelledby="install-title">
           <div class="docs-section-heading">
             <div>
@@ -189,9 +211,38 @@ npm.cmd run pack:local</code></pre>
             <p>Check the dashboard’s output and try the same script in your app terminal. For a Playwright browser error, follow the browser install instructions in the E2E readiness checklist.</p>
           </details>
         </section>
+
+        <section class="panel docs-section" id="roadmap" aria-labelledby="roadmap-title">
+          <h2 id="roadmap-title">Planned improvements</h2>
+          <p>Each phase below is a proposal for a future release.</p>
+          <ol class="roadmap">
+            <li>
+              <h3>Fix failing tests with run context</h3>
+              <p>Connect a failure to its test, the relevant error output, and nearby passing tests. Explain whether the evidence points to test setup, a changed expectation, or a possible application bug. Preview a focused test fix when appropriate, then rerun it with the project’s runner.</p>
+            </li>
+            <li>
+              <h3>Turn coverage gaps into test cases</h3>
+              <p>Read coverage reports and suggest tests for specific branches, such as an empty result or a failed request. Reuse working fixtures, record baseline coverage, and show which branches the accepted tests cover on the next run.</p>
+            </li>
+            <li>
+              <h3>Analyze the codebase and suggest refactoring</h3>
+              <p>Inspect selected routes, components, hooks, and utilities. Produce a read-only report with file locations, evidence, and practical suggestions, such as extracting validation from a route handler or separating business rules from UI rendering.</p>
+            </li>
+            <li>
+              <h3>Make application code easier to test</h3>
+              <p>When a coverage gap calls for a source change, propose the smallest behavior-preserving refactor with tests that capture existing behavior first. Show a reviewable diff and require approval before applying it. Compare the relevant unit and E2E results, type checks, and coverage before and after, and flag any failed or skipped checks.</p>
+            </li>
+          </ol>
+        </section>
       </div>
     </div>
     <p id="copy-status" class="sr-only" role="status"></p>
   </main>
+  <footer class="wrap page-footer">
+    <button type="button" class="theme-toggle" aria-label="Dark mode" aria-pressed="false" hidden>
+      <span class="theme-moon" aria-hidden="true">☾</span>
+      <span class="theme-sun" aria-hidden="true">☀&#xfe0e;</span>
+    </button>
+  </footer>
 </body>
 </html>

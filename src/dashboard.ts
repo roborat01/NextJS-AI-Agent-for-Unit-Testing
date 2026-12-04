@@ -18,6 +18,7 @@ const assets = {
   "/docs.js": ["docs.js", "text/javascript; charset=utf-8"],
   "/docs.css": ["docs.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/theme.js": ["theme.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
 } as const;
 
