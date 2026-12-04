@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -10,6 +10,9 @@ import { listProjectFiles, readProjectFile } from "./project-files.js";
 import { projectOverview } from "./project-overview.js";
 import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirectory } from "./e2e-project.js";
 import { saveTestDraft, StaleTestError, unitTestPath, type TestDraft } from "./test-draft.js";
+import { readBranchCoverage } from "./coverage.js";
+import { projectCommand, startProjectCommand, stopProcess } from "./project-run.js";
+import { validateSourceRefactor } from "./source-refactor.js";
 
 const host = "127.0.0.1";
 const assets = {
@@ -42,21 +45,17 @@ async function readSelection(request: IncomingMessage): Promise<Record<string, u
   }
 }
 
-function stopProcess(child: ChildProcess) {
-  if (!child.pid) return;
-  if (process.platform === "win32") {
-    execFile("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], (error) => {
-      if (error) child.kill();
-    });
-  } else {
-    try {
-      process.kill(-child.pid, "SIGTERM");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") child.kill();
-    }
-  }
+type Suite = "unit" | "e2e";
+type FailedRun = { id: string; output: string; paths: string[] };
+
+function revisedFile(code: string, original: string) {
+  const newline = original.includes("\r\n") ? "\r\n" : "\n";
+  return code.replace(/\r?\n/g, newline) + (original.endsWith("\n") ? newline : "");
 }
 
+function sameText(left: string, right: string) {
+  return left.replaceAll("\r\n", "\n").trim() === right.replaceAll("\r\n", "\n").trim();
+}
 export async function startDashboard(root: string, openBrowser: boolean) {
   const token = randomBytes(32).toString("hex");
   let origin = "";
@@ -66,6 +65,9 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   let routes = new Map<string, string>();
   let draft: TestDraft | undefined;
   let draftBusy = false;
+  let validating = false;
+  const shutdown = new AbortController();
+  const failedRuns: Partial<Record<Suite, FailedRun>> = {};
 
   async function handle(request: IncomingMessage, response: ServerResponse) {
     response.setHeader("Cache-Control", "no-store");
@@ -116,6 +118,15 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       sendJson(response, 200, { scan, files, sources: inventory.sources, pages, e2eDirectory, overview });
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/coverage-gaps") {
+      const report = await readBranchCoverage(root, knownSources);
+      sendJson(response, 200, report ? {
+        ...report,
+        files: report.files.filter((file) => file.lines.length).slice(0, 200)
+          .map((file) => ({ ...file, lines: file.lines.slice(0, 30) })),
+      } : null);
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/file") {
       const path = url.searchParams.get("path") ?? "";
       if (!knownFiles.has(path)) {
@@ -157,11 +168,19 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           readProjectFile(root, path),
           context === undefined ? undefined : readProjectFile(root, context),
         ]);
+        const gap = input?.coverage === true
+          ? (await readBranchCoverage(root, knownSources))?.files.find((file) => file.path === path && file.lines.length)
+          : undefined;
+        if (input?.coverage === true && !gap) {
+          sendJson(response, 409, { error: "No uncovered branch lines were found for that source. Refresh the coverage report." });
+          return;
+        }
         const { draftUnitTest } = await import("./copilot.js");
         const code = await draftUnitTest(path, source, {
           runner,
           target,
           example: context !== undefined && example !== undefined ? { path: context, source: example } : undefined,
+          uncoveredLines: gap?.lines.slice(0, 30),
         });
         draft = { id: randomUUID(), type: "unit", path: target, content: code + "\n" };
         sendJson(response, 201, draft);
@@ -226,16 +245,149 @@ export async function startDashboard(root: string, openBrowser: boolean) {
         const original = await readProjectFile(root, path);
         const { reviewExistingTest } = await import("./copilot.js");
         const code = await reviewExistingTest(path, original, instructions || "Improve clarity and maintainability.");
-        if (code.replaceAll("\r\n", "\n").trim() === original.replaceAll("\r\n", "\n").trim()) {
+        if (sameText(code, original)) {
           draft = undefined;
           sendJson(response, 200, { unchanged: true });
           return;
         }
-        const newline = original.includes("\r\n") ? "\r\n" : "\n";
-        const content = code.replace(/\r?\n/g, newline) + (original.endsWith("\n") ? newline : "");
-        draft = { id: randomUUID(), type: "review", path, content, original };
+        draft = { id: randomUUID(), type: "review", path, content: revisedFile(code, original), original };
         sendJson(response, 201, draft);
       } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/diagnose-draft") {
+      const input = await readSelection(request);
+      const { type, id, path, example, excerpt } = input ?? {};
+      const failure = type === "unit" || type === "e2e" ? failedRuns[type] : undefined;
+      const fileType = typeof path === "string" ? knownFiles.get(path) : undefined;
+      if (!failure || id !== failure.id || typeof path !== "string" ||
+          (fileType !== type && fileType !== "other") || typeof excerpt !== "string" ||
+          !excerpt.trim() || excerpt.length > 3500) {
+        sendJson(response, 400, { error: "Select a test and an excerpt from the latest failed run in this tab." });
+        return;
+      }
+      if (example !== undefined && (typeof example !== "string" || example === path ||
+          (knownFiles.get(example) !== type && knownFiles.get(example) !== "other") ||
+          posix.dirname(example) !== posix.dirname(path))) {
+        sendJson(response, 400, { error: "Choose a different nearby test as the optional example." });
+        return;
+      }
+      if (draftBusy) {
+        sendJson(response, 409, { error: "A draft operation is already in progress." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        const original = await readProjectFile(root, path, 32 * 1024);
+        const context = typeof example === "string"
+          ? { path: example, source: await readProjectFile(root, example, 24 * 1024) }
+          : undefined;
+        const { diagnoseFailure } = await import("./copilot.js");
+        const { summary, code } = await diagnoseFailure({ path, source: original }, excerpt.trim(), context);
+        if (!code?.trim() || sameText(code, original)) {
+          draft = undefined;
+          sendJson(response, 200, { unchanged: true, summary });
+        } else {
+          draft = { id: randomUUID(), type: "review", path, original, content: revisedFile(code.trim(), original) };
+          sendJson(response, 201, { ...draft, summary });
+        }
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && ["/api/source-analysis", "/api/source-draft"].includes(url.pathname)) {
+      const input = await readSelection(request);
+      const refactor = url.pathname === "/api/source-draft";
+      const paths = input?.paths;
+      const evidence = typeof input?.evidence === "string" ? input.evidence.trim() : "";
+      if (!Array.isArray(paths) || paths.length < 1 || paths.length > (refactor ? 1 : 3) ||
+          paths.some((path) => typeof path !== "string" || !knownSources.has(path)) ||
+          new Set(paths).size !== paths.length || evidence.length > 1500) {
+        sendJson(response, 400, { error: "Choose scanned source files and up to 1,500 characters of test evidence." });
+        return;
+      }
+      if (draftBusy) {
+        sendJson(response, 409, { error: "A draft operation is already in progress." });
+        return;
+      }
+      draftBusy = true;
+      try {
+        const files = await Promise.all(paths.map(async (path: string) => ({
+          path, source: await readProjectFile(root, path, 32 * 1024),
+        })));
+        const copilot = await import("./copilot.js");
+        if (!refactor) {
+          sendJson(response, 200, { report: await copilot.analyzeSources(files) });
+          return;
+        }
+        const file = files[0];
+        const code = await copilot.draftSourceRefactor(file, evidence);
+        if (sameText(code, file.source)) {
+          draft = undefined;
+          sendJson(response, 200, { unchanged: true });
+          return;
+        }
+        const content = revisedFile(code, file.source);
+        if (Buffer.byteLength(content) > 256 * 1024) throw new Error("The proposed refactor is too large. Request a smaller change.");
+        draft = {
+          id: randomUUID(), type: "source", path: file.path,
+          original: file.source, content,
+        };
+        sendJson(response, 201, draft);
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/source-draft/save") {
+      const input = await readSelection(request);
+      if (draftBusy || active || validating || !draft || draft.type !== "source" || input?.id !== draft.id) {
+        sendJson(response, 409, { error: "Finish any active run or request a fresh source draft." });
+        return;
+      }
+      const { unit, e2e, baselineConfirmed } = input;
+      const selectedDraft = draft;
+      draftBusy = true;
+      validating = true;
+      try {
+        const { manifest } = await openProject(root);
+        const scan = await scanProject(root, manifest);
+        const manager = scan.packageManager.name;
+        if (!manager || baselineConfirmed !== true || typeof unit !== "string" ||
+            !scan.unit.scripts.includes(unit) || (e2e !== undefined &&
+              (typeof e2e !== "string" || !scan.e2e.scripts.includes(e2e)))) {
+          sendJson(response, 400, { error: "Confirm the existing behavior is covered and choose valid validation scripts." });
+          return;
+        }
+        const coverageMode = scan.coverageScripts[unit];
+        const coverage = input.coverage === true || coverageMode === "configured" ? coverageMode : undefined;
+        const commands = [projectCommand(manager, unit, coverage === "append")];
+        const typecheck = ["typecheck", "type-check", "check:types"].find((name) => Boolean(manifest.scripts?.[name]));
+        if (typecheck && typecheck !== unit && typecheck !== e2e) commands.push(projectCommand(manager, typecheck, false));
+        if (typeof e2e === "string" && e2e !== unit) commands.push(projectCommand(manager, e2e, false));
+        const result = await validateSourceRefactor(
+          root, selectedDraft, commands, knownSources, Boolean(coverage), (child) => { active = child; }, shutdown.signal,
+        );
+        if (result.status !== "baseline-failed") draft = undefined;
+        const skipped = [];
+        if (!e2e) skipped.push("E2E · No script selected");
+        if (!typecheck) skipped.push("Type check · No recognized script");
+        if (!coverage) skipped.push("Coverage comparison · Not selected or unavailable");
+        else if (!("coverageBefore" in result) || !result.coverageBefore || !result.coverageAfter) {
+          skipped.push("Coverage comparison · Fresh branch data for this source is needed from both runs");
+        }
+        for (const [label, completed] of [["Baseline", result.before], ["Post-change", result.after]] as const) {
+          for (const { command } of commands.slice(completed.length)) skipped.push(`${label} · ${command}`);
+        }
+        sendJson(response, 200, { ...result, skipped });
+      } catch (error) {
+        if (!(error instanceof StaleTestError)) throw error;
+        sendJson(response, 409, { error: error.message });
+      } finally {
+        validating = false;
         draftBusy = false;
       }
       return;
@@ -293,41 +445,31 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       sendJson(response, 409, { error: "Select a Jest or Vitest script that supports coverage." });
       return;
     }
+    const command = projectCommand(manager, script, coverageMode === "append");
+    const coverageBefore = coverage ? await readBranchCoverage(root, knownSources) : undefined;
     if (response.destroyed) return;
-    if (active) {
+    if (active || validating) {
       sendJson(response, 409, { error: "A test run is already in progress." });
       return;
     }
 
-    const args = ["run", script];
-    if (coverageMode === "append") {
-      if (manager === "npm") args.push("--");
-      args.push("--coverage");
-    }
-    const command = [manager, ...args].join(" ");
-    const windows = process.platform === "win32";
-    const options: SpawnOptions = {
-      cwd: root,
-      detached: !windows,
-      windowsHide: true,
-      env: { ...process.env, CI: "true" },
-      stdio: ["ignore", "pipe", "pipe"],
-    };
-    // Windows npm and pnpm launchers can be .cmd files. Interpolation uses only validated names.
-    const child = windows
-      ? spawn(command, { ...options, shell: true })
-      : spawn(manager, args, options);
+    const runStarted = Date.now();
+    const child = startProjectCommand(root, command);
     active = child;
+    delete failedRuns[type];
+    let log = "";
     response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
     const event = (data: object) => !response.destroyed && response.write(JSON.stringify(data) + "\n");
-    event({ type: "start", command });
+    event({ type: "start", command: command.command });
 
     const stdout = child.stdout!;
     const stderr = child.stderr!;
     for (const stream of [stdout, stderr]) {
       stream.setEncoding("utf8");
       stream.on("data", (text: string) => {
-        if (!response.destroyed && !event({ type: "output", text: stripVTControlCharacters(text) })) {
+        text = stripVTControlCharacters(text);
+        log = (log + text).slice(-24_000);
+        if (!response.destroyed && !event({ type: "output", text })) {
           stdout.pause();
           stderr.pause();
         }
@@ -341,9 +483,29 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       resumeOutput();
     });
     child.once("error", (error) => event({ type: "error", message: error.message }));
-    child.once("close", (code, signal) => {
+    child.once("close", async (code, signal) => {
+      const normalized = log.replaceAll("\\", "/");
+      const collectFailure = !response.destroyed && !signal && code !== 0 && log.trim();
+      if (collectFailure) {
+        const paths = [...knownFiles].filter(([path, kind]) =>
+          (kind === type || kind === "other") && normalized.includes(path)).map(([path]) => path);
+        const index = paths.length ? normalized.lastIndexOf(paths[0]) : -1;
+        const output = index === -1 ? log.slice(-3500) : log.slice(Math.max(0, index - 1250), index + 2250);
+        failedRuns[type] = { id: randomUUID(), output, paths };
+      }
+      const coverageAfter = coverage && code === 0 ? await readBranchCoverage(root, knownSources, runStarted) : undefined;
+      const counts = (report: typeof coverageBefore) => report && { covered: report.covered, total: report.total };
+      const previousFiles = new Map(coverageBefore?.files.map((file) => [file.path, file]));
+      const resolvedLines = coverageAfter?.files.flatMap((file) => {
+        const previous = previousFiles.get(file.path);
+        if (!previous || previous.total !== file.total || file.covered <= previous.covered) return [];
+        const uncovered = new Set(file.lines);
+        const lines = previous.lines.filter((line) => !uncovered.has(line)).slice(0, 15);
+        return lines.length ? [{ path: file.path, lines }] : [];
+      }).slice(0, 10);
       active = undefined;
-      event({ type: "finish", code, signal });
+      event({ type: "finish", code, signal, failure: failedRuns[type],
+        coverage: coverageAfter && { before: counts(coverageBefore), after: counts(coverageAfter), resolvedLines } });
       response.end();
     });
   }
@@ -375,6 +537,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
+      shutdown.abort(new Error("Dashboard is shutting down."));
       if (active) stopProcess(active);
       server.closeAllConnections();
       server.close();

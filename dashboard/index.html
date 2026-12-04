@@ -84,6 +84,40 @@
           </div>
         </form>
       </section>
+      <section class="panel draft" aria-labelledby="improve-title">
+        <h2 id="improve-title">Improve tests and source</h2>
+        <div class="improve-tools">
+          <div>
+            <h3>Coverage gaps</h3>
+            <p id="branch-summary" role="status">Run with coverage or load an existing report.</p>
+            <label for="branch-file">Source with uncovered branches</label>
+            <select id="branch-file" disabled><option value="">No report loaded</option></select>
+            <p id="branch-lines"></p>
+            <div class="inline-actions">
+              <button type="button" class="secondary" id="load-branches">Load coverage report</button>
+              <button type="button" class="secondary" id="use-branch" disabled>Use in unit draft</button>
+            </div>
+          </div>
+          <div>
+            <h3>Source analysis</h3>
+            <p>Choose up to three files for a report or one file for a refactor. Copilot receives the selected source and any notes.</p>
+            <label for="improve-filter">Filter by file path</label>
+            <input type="search" id="improve-filter" placeholder="Filter source files">
+            <label for="improve-sources">Source files</label>
+            <select id="improve-sources" multiple size="4" aria-describedby="improve-selection"></select>
+            <p id="improve-selection">No files selected.</p>
+            <label for="improve-evidence">Refactor goal or test evidence (optional)</label>
+            <textarea id="improve-evidence" rows="2" maxlength="1500"></textarea>
+            <div class="inline-actions">
+              <button type="button" class="secondary" id="analyze-sources" disabled>Analyze source files</button>
+              <button type="button" class="secondary" id="refactor-source" disabled>Preview a refactor</button>
+            </div>
+          </div>
+        </div>
+        <p id="source-status" role="status" hidden></p>
+        <pre id="source-report" tabindex="0" aria-label="Source analysis report" hidden></pre>
+        <pre id="validation-results" tabindex="0" aria-label="Refactor validation results" hidden></pre>
+      </section>
     </div>
     <div id="e2e-workflow" role="tabpanel" aria-labelledby="e2e-tab" hidden>
       <section class="panel setup" id="e2e" aria-labelledby="e2e-title">
@@ -140,7 +174,16 @@
           <div><h3 id="draft-review-title">Review new test</h3><code id="draft-path"></code></div>
           <span id="draft-lines" class="status" data-state="ready"></span>
         </div>
-        <pre id="draft-diff" tabindex="0" aria-label="Proposed test changes"></pre>
+        <pre id="draft-diff" tabindex="0" aria-label="Proposed changes"></pre>
+        <div id="refactor-checks" hidden>
+          <p>Select the checks to run before and after the refactor. Failed post-change checks trigger a rollback of the source edit.</p>
+          <label for="refactor-unit">Unit script</label>
+          <select id="refactor-unit"></select>
+          <label for="refactor-e2e">E2E script (optional)</label>
+          <select id="refactor-e2e"></select>
+          <label class="check-option"><input type="checkbox" id="refactor-coverage"> Include branch coverage</label>
+          <label class="check-option"><input type="checkbox" id="refactor-baseline"> The selected unit script contains tests for this file’s existing behavior.</label>
+        </div>
         <div class="draft-actions">
           <button type="button" class="secondary" id="discard-draft">Discard</button>
           <button type="button" id="save-draft">Save test</button>
@@ -153,6 +196,10 @@
         <button type="button" class="console-button" id="stop" disabled>Stop run</button>
       </div>
       <pre id="output" tabindex="0" aria-label="Test output">Choose a script to start a test run.</pre>
+      <div id="failure-tools" hidden>
+        <button type="button" class="console-button" id="rerun-test">Rerun last script</button>
+        <button type="button" class="console-button" id="open-failure" hidden>Diagnose failed run</button>
+      </div>
     </section>
     <section class="panel files" id="test-files" aria-labelledby="files-title">
       <div class="section-heading"><h2 id="files-title">Existing test files</h2><span id="file-count"></span></div>
@@ -168,6 +215,19 @@
             <label for="analysis-instructions">Review instructions <span class="optional">(optional)</span></label>
             <textarea id="analysis-instructions" rows="2" maxlength="1500" placeholder="For example, give the scenarios more descriptive names." disabled></textarea>
             <button id="analyze-test" type="submit" class="secondary" disabled>Analyze test</button>
+          </form>
+          <form id="failure-form" hidden>
+            <h3>Diagnose last failure</h3>
+            <p id="failure-matches"></p>
+            <label for="failure-example">Nearby passing example (optional)</label>
+            <select id="failure-example"></select>
+            <label for="failure-excerpt">Log excerpt sent to Copilot</label>
+            <textarea id="failure-excerpt" rows="5" maxlength="3500" required></textarea>
+            <p>Select the failed test from the file list. Edit the excerpt before sending it with the test and optional example.</p>
+            <div class="inline-actions">
+              <button type="submit" class="secondary" id="diagnose-failure" disabled>Diagnose selected test</button>
+              <button type="button" class="secondary" id="close-failure">Close diagnosis</button>
+            </div>
           </form>
           <pre id="file-source" tabindex="0" aria-label="Test file source">Select a test file to view its source.</pre>
         </div>

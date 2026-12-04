@@ -5,15 +5,15 @@ import { readProjectFile, resolveProjectPath } from "./project-files.js";
 
 export interface TestDraft {
   id: string;
-  type: "unit" | "e2e" | "review";
+  type: "unit" | "e2e" | "review" | "source";
   path: string;
   content: string;
   original?: string;
 }
 
 export class StaleTestError extends Error {
-  constructor() {
-    super("This test changed after analysis. Open it again and request a new review.");
+  constructor(type: TestDraft["type"]) {
+    super(`This ${type === "source" ? "source file" : "test"} changed after analysis. Open it again and request a new review.`);
   }
 }
 
@@ -48,7 +48,7 @@ export async function saveTestDraft(root: string, draft: TestDraft): Promise<voi
   const parent = posix.dirname(draft.path);
   const dir = draft.type === "e2e" ? await prepareDirectory(root, parent) : await resolveProjectPath(root, parent);
   const target = join(dir, posix.basename(draft.path));
-  const review = draft.type === "review";
+  const review = draft.type === "review" || draft.type === "source";
   const mode = review ? (await stat(await resolveProjectPath(root, draft.path))).mode : undefined;
   const temporary = join(dir, `.next-test-${randomUUID()}.tmp`);
   const file = await open(temporary, "wx", mode);
@@ -60,7 +60,7 @@ export async function saveTestDraft(root: string, draft: TestDraft): Promise<voi
     }
     if (review) {
       if (await readProjectFile(root, draft.path) !== draft.original) {
-        throw new StaleTestError();
+        throw new StaleTestError(draft.type);
       }
       await rename(temporary, target);
     } else {

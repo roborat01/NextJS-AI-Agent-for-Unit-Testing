@@ -32,6 +32,14 @@ let selectedFile;
 let previewRequest;
 let currentDraft;
 let draftBusy = false;
+let validatingSource = false;
+let coverageReport;
+let coverageSource;
+const improveSources = byId("improve-sources");
+const improveFilter = byId("improve-filter");
+const branchFile = byId("branch-file");
+const failureForm = byId("failure-form");
+const failureExcerpt = byId("failure-excerpt");
 let copilotStatusRequest;
 let workflow = "unit";
 const tabs = [...document.querySelectorAll("[role=tab]")];
@@ -97,13 +105,15 @@ async function refreshCopilotStatus() {
 function updateRunControls() {
   for (const form of forms) {
     const select = form.querySelector("select");
-    form.querySelector("button").disabled = Boolean(activeRun) || select.disabled || !select.value;
+    form.querySelector("button").disabled = Boolean(activeRun) || validatingSource || select.disabled || !select.value;
   }
   stop.disabled = activeRun?.type !== workflow;
   const unit = byId("unit-script");
   const available = !unit.disabled && Boolean(project?.scan.coverageScripts[unit.value]);
-  coverageButton.disabled = Boolean(activeRun) || !available;
+  coverageButton.disabled = Boolean(activeRun) || validatingSource || !available;
   coverageButton.title = available ? "" : "Select a compatible Jest or Vitest script";
+  byId("rerun-test").disabled = Boolean(activeRun) || validatingSource;
+  updateRefactorControls();
 }
 
 function renderOverview({ counts, checks, suggestions }) {
@@ -256,21 +266,74 @@ function renderDraftControls() {
   runnerSelect.disabled = draftBusy || runners.length === 0;
   contextSelect.disabled = draftBusy || nearby.length === 0;
   generateButton.disabled = draftBusy || !sourceSelect.value || !runnerSelect.value;
-  byId("save-draft").disabled = draftBusy || !currentDraft;
+  updateRefactorControls();
   byId("discard-draft").disabled = draftBusy;
   byId("draft-guidance").textContent = runners.length
-    ? "Copilot receives the selected source and optional example."
+    ? (coverageSource && sourceSelect.value === coverageSource
+      ? "Copilot receives the selected source, uncovered branch lines, and optional example."
+      : "Copilot receives the selected source and optional example.")
     : "Set up Vitest or Jest, then scan again.";
 
   const pages = project?.pages ?? [];
   fillSelect(e2ePage, pages.map(({ path, source }) => ({ label: `${path} · ${source}`, value: source })), "Describe a route without page source");
   updateE2eControls();
   updateAnalysisControls();
+  updateImproveControls();
 }
 
 function updateAnalysisControls() {
   analysisInstructions.disabled = draftBusy || !selectedFile;
   analysisButton.disabled = analysisInstructions.disabled;
+  const examples = selectedFile ? (project?.files ?? []).filter(({ path, type }) =>
+    path !== selectedFile && (type === workflow || type === "other") &&
+    path.slice(0, path.lastIndexOf("/") + 1) === selectedFile.slice(0, selectedFile.lastIndexOf("/") + 1)) : [];
+  fillSelect(byId("failure-example"), examples.map(({ path }) => ({ label: path, value: path })), "No example");
+  byId("failure-example").disabled = draftBusy || !examples.length;
+  byId("diagnose-failure").disabled = draftBusy || !selectedFile || !failureExcerpt.value.trim();
+}
+
+function updateImproveControls() {
+  const count = improveSources.selectedOptions.length;
+  byId("improve-selection").textContent = count ? `${count} selected` : "No files selected.";
+  byId("analyze-sources").disabled = draftBusy || count === 0 || count > 3;
+  byId("refactor-source").disabled = draftBusy || count !== 1;
+  byId("use-branch").disabled = draftBusy || !branchFile.value || !project?.scan.unit.runners.length;
+}
+
+function renderImproveSources() {
+  const selected = new Set([...improveSources.selectedOptions].map((option) => option.value));
+  const query = improveFilter.value.trim().toLowerCase();
+  improveSources.replaceChildren(...(project?.sources ?? [])
+    .filter((path) => selected.has(path) || path.toLowerCase().includes(query))
+    .map((path) => new Option(path, path, false, selected.has(path))));
+  updateImproveControls();
+}
+
+function updateRefactorControls() {
+  const save = byId("save-draft");
+  if (currentDraft?.type !== "source") {
+    save.disabled = draftBusy || !currentDraft;
+    return;
+  }
+  const unit = byId("refactor-unit").value;
+  const mode = project?.scan.coverageScripts[unit];
+  const coverage = byId("refactor-coverage");
+  if (!mode || mode === "configured") coverage.checked = mode === "configured";
+  coverage.disabled = draftBusy || !mode || mode === "configured";
+  for (const id of ["refactor-unit", "refactor-e2e", "refactor-baseline"]) byId(id).disabled = draftBusy;
+  save.disabled = draftBusy || Boolean(activeRun) || !unit || !byId("refactor-baseline").checked;
+}
+
+function initializeRefactorChecks() {
+  for (const type of ["unit", "e2e"]) {
+    const select = byId(`refactor-${type}`);
+    const scripts = (project?.scan[type].scripts ?? []).filter((name) => /^[a-z\d][\w.:-]*$/i.test(name));
+    fillSelect(select, scripts.map((name) => ({ label: name, value: name })), type === "unit" ? "Choose a unit script" : "Skip E2E validation", type === "unit");
+  }
+  byId("refactor-baseline").checked = false;
+  byId("refactor-coverage").checked = false;
+  byId("validation-results").hidden = true;
+  updateRefactorControls();
 }
 
 function updateE2eControls() {
@@ -301,10 +364,13 @@ function showDraftStatus(scope, message, state = "") {
 function showDraft(draft) {
   currentDraft = draft;
   renderDraftResults();
+  const source = draft?.type === "source";
+  byId("refactor-checks").hidden = !source;
   if (!draft) return;
-  const review = draft.type === "review";
-  byId("draft-review-title").textContent = review ? "Review test changes" : "Review new test";
-  byId("save-draft").textContent = review ? "Apply changes" : "Save test";
+  if (source) initializeRefactorChecks();
+  const review = source || draft.type === "review";
+  byId("draft-review-title").textContent = source ? "Review source refactor" : review ? "Review test changes" : "Review new test";
+  byId("save-draft").textContent = source ? "Approve and validate" : review ? "Apply changes" : "Save test";
   const lines = draft.content.replace(/\n$/, "").split(/\r?\n/);
   byId("draft-path").textContent = draft.path;
   const diff = byId("draft-diff");
@@ -344,7 +410,7 @@ async function generateDraft(type, input, runner) {
   const scope = workflow;
   draftBusy = true;
   renderDraftControls();
-  const review = type === "review";
+  const review = type === "review" || type === "diagnose" || type === "source";
   showDraftStatus(scope, review ? "Analyzing with Copilot…" : "Generating with Copilot…");
   if (review) draftStatus.scrollIntoView({ block: "nearest" });
   try {
@@ -356,10 +422,10 @@ async function generateDraft(type, input, runner) {
     const result = await response.json();
     if (result.unchanged) {
       showDraft(undefined);
-      showDraftStatus(scope, "Copilot suggested no changes.");
+      showDraftStatus(scope, result.summary || "Copilot suggested no changes.");
     } else {
       showDraft({ ...result, runner, workflow: scope });
-      showDraftStatus(scope, "");
+      showDraftStatus(scope, result.summary || "");
       if (review && workflow === scope) byId("draft-diff").focus();
     }
   } catch (error) {
@@ -373,15 +439,29 @@ async function generateDraft(type, input, runner) {
 async function saveDraft() {
   if (draftBusy || currentDraft?.workflow !== workflow) return;
   const { id, runner, type, workflow: scope } = currentDraft;
+  const validation = type === "source" ? {
+    unit: byId("refactor-unit").value,
+    e2e: byId("refactor-e2e").value || undefined,
+    coverage: byId("refactor-coverage").checked,
+    baselineConfirmed: byId("refactor-baseline").checked,
+  } : undefined;
   draftBusy = true;
+  validatingSource = Boolean(validation);
   renderDraftControls();
+  updateRunControls();
+  if (validation) showDraftStatus(scope, "Running checks before and after the approved source change…");
   try {
     const response = await api(`/api/${type}-draft/save`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
+      body: JSON.stringify({ id, ...validation }),
     });
-    const { path } = await response.json();
+    const result = await response.json();
+    if (validation) {
+      showValidationResults(result);
+      return;
+    }
+    const { path } = result;
     showDraft(undefined);
     await scan();
     if (type === "review") {
@@ -400,7 +480,9 @@ async function saveDraft() {
     showDraftStatus(scope, error.message, "failed");
   } finally {
     draftBusy = false;
+    validatingSource = false;
     renderDraftControls();
+    updateRunControls();
   }
 }
 
@@ -422,6 +504,7 @@ async function scan() {
     renderSetup("unit", unit, packageManager.name);
     renderSetup("e2e", e2e, packageManager.name);
     renderFiles();
+    renderImproveSources();
     renderDraftControls();
     if (selectedFile && project.files.some(({ path, type }) => path === selectedFile && (type === workflow || type === "other"))) {
       selectFile(selectedFile);
@@ -443,6 +526,104 @@ function renderRunOutput() {
   const run = testOutput[workflow];
   setStatus(byId("run-state"), run.state, run.label);
   output.textContent = run.text || (run.state === "idle" && run.label === "Idle" ? "Choose a script to start a test run." : "");
+  byId("failure-tools").hidden = !run.script;
+  byId("open-failure").hidden = !run.failure;
+  byId("rerun-test").disabled = Boolean(activeRun) || validatingSource;
+}
+
+function renderBranchFile() {
+  const file = coverageReport?.files.find(({ path }) => path === branchFile.value);
+  byId("branch-lines").textContent = file
+    ? `${file.total - file.covered} uncovered branches · Candidate lines ${file.lines.join(", ")}`
+    : "";
+  updateImproveControls();
+}
+
+async function loadCoverage(comparison) {
+  const button = byId("load-branches");
+  if (button.disabled) return;
+  button.disabled = true;
+  const summary = byId("branch-summary");
+  summary.textContent = "Reading coverage…";
+  try {
+    coverageReport = await (await api("/api/coverage-gaps")).json();
+    const files = coverageReport?.files ?? [];
+    fillSelect(branchFile, files.map(({ path }) => ({ label: path, value: path })),
+      files.length ? "Choose a source file" : "No uncovered branch lines found", true);
+    branchFile.disabled = !files.length;
+    if (!coverageReport) {
+      summary.textContent = "No readable report matches the scanned source files. Enable the JSON or LCOV reporter, then rerun with coverage.";
+    } else if (!coverageReport.total) {
+      summary.textContent = `This report has no tracked branches in the scanned source files · ${coverageReport.report}.`;
+    } else {
+      const count = ({ covered, total }) => `${covered} of ${total} branches covered`;
+      const delta = comparison?.before && comparison.after
+        ? ` Before the run, the report showed ${count(comparison.before)}. After the run, it showed ${count(comparison.after)}.` : "";
+      const resolved = comparison?.resolvedLines?.map(({ path, lines }) => `${path} (${lines.join(", ")})`).join(" · ");
+      summary.textContent = `${count(coverageReport)} · ${coverageReport.report}.${delta}${resolved ? ` Lines no longer listed as uncovered: ${resolved}.` : ""}`;
+    }
+  } catch (error) {
+    summary.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    renderBranchFile();
+  }
+}
+
+async function runSourceAnalysis() {
+  if (draftBusy || byId("analyze-sources").disabled) return;
+  const paths = [...improveSources.selectedOptions].map((option) => option.value);
+  const status = byId("source-status");
+  const result = byId("source-report");
+  status.textContent = "Analyzing selected files with Copilot…";
+  status.hidden = false;
+  result.hidden = true;
+  draftBusy = true;
+  renderDraftControls();
+  try {
+    const response = await api("/api/source-analysis", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paths }),
+    });
+    const { report } = await response.json();
+    result.textContent = report;
+    status.textContent = `Read-only report for ${paths.join(", ")}`;
+    result.hidden = false;
+    if (workflow === "unit") result.focus();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
+}
+
+function showValidationResults(result) {
+  const messages = {
+    applied: "Source refactor applied. The selected checks passed.",
+    "baseline-failed": "The baseline failed. Fix it before applying the source refactor.",
+    "rolled-back": "A post-change check failed. The source file was restored.",
+    "file-changed": "The source changed during validation. Review the current file before proceeding.",
+    "rollback-failed": "A check failed and automatic rollback could not complete. Review the current source file.",
+  };
+  const entries = (title, checks) => [title, ...checks.map(({ command, passed, output: log }) =>
+    `${passed ? "PASS" : "FAIL"}  ${command}${log && !passed ? `\n${log}` : ""}`)];
+  const coverage = (label, value) => value ? [`${label}: ${value.covered} of ${value.total} branches covered`] : [];
+  if (result.status !== "baseline-failed") showDraft(undefined);
+  const report = byId("validation-results");
+  report.textContent = [
+    messages[result.status], "", ...entries("Before change", result.before),
+    ...coverage("Before change", result.coverageBefore),
+    "", ...entries("After change", result.after),
+    ...coverage("After change", result.coverageAfter),
+    ...(result.after.length ? [] : ["Post-change checks did not run."]),
+    ...result.skipped.map((item) => `SKIPPED  ${item}`),
+    ...(result.error ? [result.error] : []),
+  ].join("\n");
+  report.hidden = false;
+  showDraftStatus("unit", messages[result.status], result.status === "applied" ? "" : "failed");
+  if (workflow === "unit") report.focus();
 }
 
 function appendOutput(type, text) {
@@ -455,11 +636,15 @@ function appendOutput(type, text) {
 }
 
 async function runTest(type, script, coverage = false) {
-  if (activeRun || !script) return;
+  if (activeRun || validatingSource || !script) return;
   const controller = new AbortController();
   activeRun = { type, controller };
   const run = testOutput[type];
   run.text = "";
+  run.script = script;
+  run.coverage = coverage;
+  run.failure = undefined;
+  if (type === workflow) failureForm.hidden = true;
   const updateStatus = (state, label) => {
     Object.assign(run, { state, label });
     if (type === workflow) setStatus(byId("run-state"), state, label);
@@ -488,6 +673,9 @@ async function runTest(type, script, coverage = false) {
         if (event.type === "error") appendOutput(type, `\n${event.message}\n`);
         if (event.type === "finish") {
           finished = true;
+          run.failure = event.failure;
+          if (type === workflow) byId("open-failure").hidden = !run.failure;
+          if (coverage && event.code === 0) await loadCoverage(event.coverage);
           if (event.code === 0) {
             updateStatus("passed", "Passed");
           } else {
@@ -514,6 +702,7 @@ async function runTest(type, script, coverage = false) {
 function switchWorkflow(type) {
   if (workflow !== type) {
     workflow = type;
+    failureForm.hidden = true;
     clearFilePreview();
     filter.value = "";
   }
@@ -567,13 +756,71 @@ refresh.addEventListener("click", () => {
 });
 filter.addEventListener("input", renderFiles);
 sourceFilter.addEventListener("input", renderDraftControls);
-sourceSelect.addEventListener("change", renderDraftControls);
+sourceSelect.addEventListener("change", () => {
+  coverageSource = undefined;
+  renderDraftControls();
+});
 runnerSelect.addEventListener("change", renderDraftControls);
 byId("draft-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (generateButton.disabled) return;
   const runner = runnerSelect.value;
-  generateDraft("unit", { source: sourceSelect.value, runner, context: contextSelect.value || undefined }, runner);
+  generateDraft("unit", {
+    source: sourceSelect.value, runner, context: contextSelect.value || undefined,
+    coverage: Boolean(coverageSource && coverageSource === sourceSelect.value),
+  }, runner);
+});
+byId("load-branches").addEventListener("click", () => loadCoverage());
+branchFile.addEventListener("change", renderBranchFile);
+byId("use-branch").addEventListener("click", () => {
+  coverageSource = branchFile.value;
+  sourceFilter.value = "";
+  renderDraftControls();
+  sourceSelect.value = coverageSource;
+  renderDraftControls();
+  sourceSelect.focus();
+});
+improveFilter.addEventListener("input", renderImproveSources);
+improveSources.addEventListener("change", updateImproveControls);
+byId("analyze-sources").addEventListener("click", runSourceAnalysis);
+byId("refactor-source").addEventListener("click", () => generateDraft("source", {
+  paths: [...improveSources.selectedOptions].map((option) => option.value),
+  evidence: byId("improve-evidence").value,
+}));
+byId("refactor-unit").addEventListener("change", updateRefactorControls);
+byId("refactor-baseline").addEventListener("change", updateRefactorControls);
+byId("rerun-test").addEventListener("click", () => {
+  const { script, coverage } = testOutput[workflow];
+  runTest(workflow, script, coverage);
+});
+byId("open-failure").addEventListener("click", async () => {
+  const failure = testOutput[workflow].failure;
+  if (!failure) return;
+  failureForm.hidden = false;
+  failureExcerpt.value = failure.output;
+  byId("failure-matches").textContent = failure.paths.length
+    ? `Paths found in the log: ${failure.paths.join(", ")}`
+    : "Choose the failing file manually if the log does not name it.";
+  if (failure.paths.length && !failure.paths.includes(selectedFile)) {
+    filter.value = "";
+    renderFiles();
+    selectFile(failure.paths[0]);
+  }
+  updateAnalysisControls();
+  failureExcerpt.focus();
+});
+byId("close-failure").addEventListener("click", () => {
+  failureForm.hidden = true;
+  byId("open-failure").focus();
+});
+failureExcerpt.addEventListener("input", updateAnalysisControls);
+failureForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (byId("diagnose-failure").disabled) return;
+  generateDraft("diagnose", {
+    type: workflow, id: testOutput[workflow].failure?.id, path: selectedFile,
+    example: byId("failure-example").value || undefined, excerpt: failureExcerpt.value,
+  });
 });
 e2ePage.addEventListener("change", () => {
   const page = project.pages.find(({ source }) => source === e2ePage.value);
@@ -591,7 +838,8 @@ byId("e2e-draft-form").addEventListener("submit", (event) => {
 });
 byId("save-draft").addEventListener("click", saveDraft);
 byId("discard-draft").addEventListener("click", () => {
-  const field = currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
+  const field = currentDraft?.type === "source" ? improveSources
+    : currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
   showDraft(undefined);
   showDraftStatus(workflow, "");
   renderDraftControls();

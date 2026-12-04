@@ -42,11 +42,10 @@ export async function resolveProjectPath(root: string, path: string): Promise<st
   return resolved;
 }
 
-export async function readProjectFile(root: string, path: string): Promise<string> {
+export async function readProjectFile(root: string, path: string, maxBytes = 256 * 1024): Promise<string> {
   const resolved = await resolveProjectPath(root, path);
   const file = await open(resolved, "r");
   try {
-    const maxBytes = 256 * 1024;
     const { size } = await file.stat();
     if (size > maxBytes) throw new Error("The selected file is too large.");
     const buffer = Buffer.alloc(size);

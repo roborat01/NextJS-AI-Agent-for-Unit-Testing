@@ -188,6 +188,20 @@ pre { font: .875rem/1.55 var(--code); margin: 0; padding: 1rem 1.25rem; overflow
 #analysis-form { padding: .75rem 1.25rem; border-bottom: 1px solid var(--border); }
 #analyze-test { margin-top: .35rem; }
 #file-source { min-height: 10rem; max-height: 24rem; }
+.improve-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: .8rem; }
+.improve-tools > div { border: 1px solid var(--border); border-radius: .45rem; padding: .8rem; }
+.improve-tools h3, #failure-form h3 { font-size: 1rem; }
+.improve-tools p, #failure-form p, #refactor-checks p, #source-status { margin-block: .4rem; color: var(--muted); overflow-wrap: anywhere; }
+.improve-tools label, #failure-form label, #refactor-checks label { margin-top: .45rem; }
+select[multiple] { padding: .25rem .45rem; background-image: none; }
+.inline-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .6rem; }
+#refactor-checks, #failure-form, #failure-tools { padding: .75rem 1rem; border-top: 1px solid var(--border); }
+#failure-tools { border-color: var(--console-border); }
+#failure-form { border-top: 0; border-bottom: 1px solid var(--border); }
+.check-option { display: flex; gap: .5rem; align-items: baseline; }
+.check-option input { width: auto; min-height: auto; }
+#source-report, #validation-results { margin-top: .75rem; border: 1px solid var(--border); border-radius: .45rem; max-height: 26rem; }
+#draft-status { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
   .wrap { width: calc(100% - 1.5rem); }
   .brand { flex-wrap: wrap; padding-block: .65rem; row-gap: .4rem; }
@@ -198,6 +212,7 @@ pre { font: .875rem/1.55 var(--code); margin: 0; padding: 1rem 1.25rem; overflow
   .e2e-fields { display: flex; flex-direction: column; }
   .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .readiness-items, .suggestions ul { grid-template-columns: 1fr; }
+  .improve-tools { grid-template-columns: 1fr; }
 }
 @media (max-width: 27rem) {
   .page-heading { align-items: flex-start; flex-direction: column; }

@@ -34,7 +34,7 @@
         <a href="#features">Testing features</a>
         <a href="#commands">CLI commands</a>
         <a href="#troubleshooting">Troubleshooting</a>
-        <a href="#roadmap">Planned improvements</a>
+        <a href="#roadmap">Improve tests and source</a>
       </nav>
       <div class="docs-content">
         <section class="panel docs-section" id="use-cases" aria-labelledby="use-cases-title">
@@ -46,14 +46,14 @@
             </article>
             <article>
               <h3>Investigate a failing test</h3>
-              <p>Read the failure in <strong>Test output</strong>. Open the test under <strong>Existing test files</strong> and paste the relevant error into <strong>Review instructions</strong>. Inspect the suggested test diff, then rerun the suite if you apply it.</p>
+              <p>After a failed run, select <strong>Diagnose failed run</strong>. Confirm the test and edit the excerpt before sending it to Copilot. Review the diagnosis and any suggested test diff, then rerun the suite if you apply it.</p>
             </article>
             <article>
               <h3>Find gaps to test</h3>
-              <p>Scan for routes, components, hooks, and API endpoints. Use <strong>Run with coverage</strong> on a compatible unit script, then use the report to choose an uncovered case to test.</p>
+              <p>Run a compatible unit script with coverage. Choose a file with uncovered branches and select <strong>Use in unit draft</strong> to include the candidate lines in the next draft.</p>
             </article>
           </div>
-          <p>These workflows use your existing runners. For planned help with application code and automated failure diagnosis, see the <a href="#roadmap">roadmap</a>.</p>
+          <p>See <a href="#roadmap">Improve tests and source</a> for source analysis, refactor review, and the checks that protect existing behavior.</p>
         </section>
 
         <section class="panel docs-section" id="install" aria-labelledby="install-title">
@@ -213,24 +213,25 @@ npm.cmd run pack:local</code></pre>
         </section>
 
         <section class="panel docs-section" id="roadmap" aria-labelledby="roadmap-title">
-          <h2 id="roadmap-title">Planned improvements</h2>
-          <p>Each phase below is a proposal for a future release.</p>
+          <h2 id="roadmap-title">Improve tests and source</h2>
+          <p>Use these workflows with your existing project scripts. Copilot receives the files, notes, or failure excerpt you select.</p>
           <ol class="roadmap">
             <li>
               <h3>Fix failing tests with run context</h3>
-              <p>Connect a failure to its test, the relevant error output, and nearby passing tests. Explain whether the evidence points to test setup, a changed expectation, or a possible application bug. Preview a focused test fix when appropriate, then rerun it with the project’s runner.</p>
+              <p>In either test tab, diagnose the latest failed run. The dashboard suggests test paths found in the output. Choose a nearby passing example if useful. Copilot returns an explanation and can propose a test-file change for review.</p>
             </li>
             <li>
               <h3>Turn coverage gaps into test cases</h3>
-              <p>Read coverage reports and suggest tests for specific branches, such as an empty result or a failed request. Reuse working fixtures, record baseline coverage, and show which branches the accepted tests cover on the next run.</p>
+              <p>The Unit tests tab reads <code>coverage/coverage-final.json</code> or <code>coverage/lcov.info</code> and shows candidate branch lines. Generate and save a unit test, then rerun coverage to compare totals and see lines that dropped off the uncovered list when the file’s branch count stayed the same. Configure the JSON or LCOV reporter if the runner only prints a terminal summary.</p>
             </li>
             <li>
               <h3>Analyze the codebase and suggest refactoring</h3>
-              <p>Inspect selected routes, components, hooks, and utilities. Produce a read-only report with file locations, evidence, and practical suggestions, such as extracting validation from a route handler or separating business rules from UI rendering.</p>
+              <p>Select up to three source files and choose <strong>Analyze source files</strong>. The read-only report gives file-specific observations and refactor suggestions, such as extracting validation from a route handler.</p>
             </li>
             <li>
               <h3>Make application code easier to test</h3>
-              <p>When a coverage gap calls for a source change, propose the smallest behavior-preserving refactor with tests that capture existing behavior first. Show a reviewable diff and require approval before applying it. Compare the relevant unit and E2E results, type checks, and coverage before and after, and flag any failed or skipped checks.</p>
+              <p>Start with unit tests that capture the source file’s existing behavior. Select one file, preview the diff, then select a unit script and optional E2E script before approving. A recognized type-check script runs if present. Enable branch coverage to add a comparison when both runs produce fresh data.</p>
+              <p>The baseline must pass before the dashboard writes the source change. A failed post-change check triggers a restore of the source file. The report lists executed and skipped checks. The result verifies the behavior exercised by the selected checks.</p>
             </li>
           </ol>
         </section>
