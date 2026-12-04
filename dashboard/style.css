@@ -15,7 +15,13 @@ body { margin: 0; }
 .topbar { background: #fff; border-bottom: 1px solid var(--border); }
 .brand { min-height: 4.25rem; display: flex; align-items: center; gap: .8rem; font-weight: 700; }
 .brand-icon { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; background: #1e3763; color: #fff; border-radius: .5rem; font: 700 .9rem var(--code); }
-.manager { margin-inline-start: auto; font: .875rem var(--code); color: var(--muted); text-align: end; }
+.manager { margin-top: .15rem; font: .875rem var(--code); color: var(--muted); }
+.brand-icon { flex-shrink: 0; }
+.copilot-status { margin-inline-start: auto; text-align: end; }
+.page-nav { display: flex; gap: .25rem; margin-inline-start: auto; font-size: .875rem; }
+.copilot-status + .page-nav { margin-inline-start: 0; }
+.page-nav a { padding: .45rem .65rem; color: var(--muted); text-decoration: none; border-radius: .35rem; }
+.page-nav a:hover, .page-nav a[aria-current="page"] { color: var(--accent); background: #edf3ff; }
 main { padding-block: 2.25rem 3rem; }
 .page-heading, .section-heading, .form-row, .console-heading { display: flex; align-items: center; gap: .75rem; }
 .page-heading, .section-heading { justify-content: space-between; }
@@ -25,15 +31,29 @@ h1 { font-size: clamp(1.8rem, 4vw, 2.65rem); line-height: 1.15; letter-spacing: 
 h2 { font-size: 1.15rem; line-height: 1.25; }
 #project { color: var(--muted); margin-top: .35rem; overflow-wrap: anywhere; }
 #notice { padding: .75rem 1rem; border: 1px solid #e2b0a7; background: #fff4f2; color: #842a20; border-radius: .5rem; margin-bottom: 1rem; }
-.setup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.workflow-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: 1rem; padding: .25rem; background: #e9eef6; border: 1px solid var(--border); border-radius: .55rem; width: fit-content; }
+.workflow-tabs button { background: transparent; color: var(--muted); }
+.workflow-tabs button[aria-selected="true"] { background: #fff; color: var(--accent); border-color: var(--border); }
 .panel { border: 1px solid var(--border); background: white; border-radius: .75rem; min-width: 0; }
+.overview, .readiness { padding: 1.15rem 1.25rem; margin-bottom: 1rem; }
+.overview .page-heading button, .readiness-item .status { flex-shrink: 0; }
+.metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .55rem; margin: 0; }
+.metrics > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; background: #f5f8fd; border: 1px solid var(--border); border-radius: .5rem; padding: .65rem .8rem; }
+.metrics dt, #scan-status { color: var(--muted); font-size: .875rem; }
+.metrics dd { margin: 0; font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#scan-status { margin-top: .65rem; }
+.suggestions { margin-top: .85rem; }
+.suggestions h2, .readiness-item h3 { font-size: 1rem; }
+.suggestions ul { margin: .35rem 0 0; padding-inline-start: 1.15rem; color: var(--muted); display: grid; gap: .2rem 1.3rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.readiness-summary { display: flex; gap: .35rem; flex-wrap: wrap; }
+.readiness-note { margin-top: .4rem; color: var(--muted); font-size: .875rem; }
+.readiness-items { list-style: none; padding: 0; margin: .85rem 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.readiness-item { border: 1px solid var(--border); border-radius: .45rem; padding: .65rem .8rem; min-width: 0; }
+.readiness-item p { margin-top: .2rem; color: var(--muted); overflow-wrap: anywhere; }
+.readiness-item a { color: var(--accent); }
+.readiness-steps { margin-top: .55rem; padding-top: .5rem; border-top: 1px solid var(--border); font-size: .875rem; }
 .setup { display: flex; flex-direction: column; padding: 1.15rem 1.25rem; }
-[data-details] { color: var(--muted); min-height: 3.4rem; margin: .75rem 0 1rem; overflow-wrap: anywhere; }
-[data-details] p + p { margin-top: .35rem; }
-[data-details] ul { padding-left: 1.15rem; margin-block: .45rem 0; }
-[data-details] li { margin-top: .2rem; }
-[data-details] a { color: var(--accent); }
-.setup form { margin-top: auto; padding-top: .85rem; border-top: 1px solid var(--border); }
+.setup form { margin-top: .65rem; padding-top: .65rem; border-top: 1px solid var(--border); }
 label { display: block; font-size: .875rem; font-weight: 600; margin-bottom: .35rem; }
 button, select, input, textarea { min-height: 2.55rem; border-radius: .45rem; font: inherit; }
 button { border: 1px solid transparent; padding: .4rem .8rem; background: var(--accent); color: white; cursor: pointer; font-weight: 600; }
@@ -55,7 +75,6 @@ select { appearance: none; padding-right: 1.9rem; background-image: linear-gradi
 .draft { margin-top: 1rem; padding: 1.15rem 1.25rem; }
 .draft-fields { display: grid; grid-template-columns: 1fr 1.6fr .85fr 1.4fr; gap: .8rem; margin-top: 1rem; }
 .draft-fields > div { min-width: 0; }
-.draft-divider { margin-block: 1.15rem; border-top: 1px solid var(--border); }
 .e2e-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .8rem; margin-top: 1rem; }
 .e2e-fields > div { grid-column: span 2; }
 .e2e-fields > .flow-field { grid-column: span 3; }
@@ -96,14 +115,20 @@ pre { font: .875rem/1.55 var(--code); margin: 0; padding: 1rem 1.25rem; overflow
 #file-source { min-height: 10rem; max-height: 24rem; }
 @media (max-width: 48rem) {
   .wrap { width: calc(100% - 1.5rem); }
-  .setup-grid, .file-grid { grid-template-columns: 1fr; }
+  .brand { flex-wrap: wrap; padding-block: .65rem; row-gap: .4rem; }
+  .brand .page-nav { flex-basis: 100%; margin-inline-start: 0; }
+  .file-grid { grid-template-columns: 1fr; }
   .file-sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
   .draft-fields { grid-template-columns: 1fr 1fr; }
   .e2e-fields { display: flex; flex-direction: column; }
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .readiness-items, .suggestions ul { grid-template-columns: 1fr; }
 }
 @media (max-width: 27rem) {
   .page-heading { align-items: flex-start; flex-direction: column; }
   .form-row { align-items: stretch; flex-direction: column; }
   .draft-fields { grid-template-columns: 1fr; }
   .draft form .draft-actions { align-items: stretch; flex-direction: column; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .readiness > .section-heading { align-items: flex-start; flex-direction: column; }
 }

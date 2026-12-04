@@ -1,24 +1,25 @@
 {
-  "name": "sample-next-app",
-  "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "test:unit": "vitest run",
-    "test:e2e": "playwright test"
-  },
-  "dependencies": {
-    "next": "16.5.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
-  },
-  "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.2.0",
-    "@types/react-dom": "^19.2.0",
-    "@vitest/coverage-v8": "^5.1.2",
-    "typescript": "~5.9.3",
-    "vitest": "^5.1.2"
-  }
+	"name": "sample-next-app",
+	"private": true,
+	"scripts": {
+		"dev": "next dev",
+		"build": "next build",
+		"test:unit": "vitest run",
+		"test:e2e": "playwright test"
+	},
+	"dependencies": {
+		"next": "16.5.0",
+		"react": "^19.2.0",
+		"react-dom": "^19.2.0"
+	},
+	"devDependencies": {
+		"@playwright/test": "^1.65.2",
+		"@types/node": "^22.0.0",
+		"@types/react": "^19.2.0",
+		"@types/react-dom": "^19.2.0",
+		"@vitest/coverage-v8": "^5.1.2",
+		"nextjs-test-agent": "file:nextjs-test-agent-0.1.2.tgz",
+		"typescript": "~5.9.3",
+		"vitest": "^5.1.2"
+	}
 }

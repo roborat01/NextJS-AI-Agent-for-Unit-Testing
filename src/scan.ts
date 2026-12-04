@@ -35,6 +35,14 @@ const execPlaywright: Record<PackageManager, string> = {
   bun: "bunx playwright",
 };
 
+export function installTestDependency(manager: PackageManager, dependency: string) {
+  return `${installDev[manager]} ${dependency}`;
+}
+
+export function installPlaywrightBrowsers(manager: PackageManager) {
+  return `${execPlaywright[manager]} install`;
+}
+
 const environmentPrefix = /^(?:cross-env\s+)?(?:\w+=\S+\s+)+/;
 const launcherPrefix = /^(?:(?:npm|pnpm|bun|yarn)\s+exec|yarn\s+dlx|pnpm\s+dlx|npx|bunx|pnpm|yarn)\s+(?:--\s+)?/;
 
@@ -141,11 +149,11 @@ function describeSetup(
 
   if (detected.length === 0 && customScripts.length === 0) {
     if (type === "unit") {
-      if (manager) guidance.push(`${installDev[manager]} vitest@4`);
+      if (manager) guidance.push(installTestDependency(manager, "vitest@4"));
       guidance.push(scriptExample("vitest run"));
       guidance.push(`For React components, see the React Testing Library setup and Node.js requirements at ${guides.unit}`);
     } else {
-      if (manager) guidance.push(`${installDev[manager]} @playwright/test`, `${execPlaywright[manager]} install chromium`);
+      if (manager) guidance.push(installTestDependency(manager, "@playwright/test"), `${installPlaywrightBrowsers(manager)} chromium`);
       guidance.push(scriptExample("playwright test"));
       guidance.push(`Configure the Playwright baseURL and webServer for your Next.js app. See ${guides.e2e}`);
     }

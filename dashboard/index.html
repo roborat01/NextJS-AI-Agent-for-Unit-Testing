@@ -12,90 +12,127 @@
     <div class="wrap brand">
       <span class="brand-icon" aria-hidden="true">&gt;_</span>
       <span>Next.js Test Agent</span>
-      <span id="manager" class="manager"></span>
+      <span id="copilot-status" class="status copilot-status" role="status">Checking Copilot…</span>
+      <nav class="page-nav" aria-label="Main navigation">
+        <a href="/" aria-current="page">Dashboard</a>
+        <a href="/docs">Documentation</a>
+      </nav>
     </div>
   </header>
   <main class="wrap">
-    <div class="page-heading">
-      <div><h1>Project overview</h1><p id="project">Loading project…</p></div>
-      <button type="button" class="secondary" id="refresh">Scan project</button>
-    </div>
     <p id="notice" role="status" hidden></p>
-    <div class="setup-grid" id="setups">
+    <section class="panel overview" aria-labelledby="overview-title">
+      <div class="page-heading">
+        <div>
+          <h1 id="overview-title">Project overview</h1>
+          <p id="project">Loading project…</p>
+          <p id="manager" class="manager" hidden></p>
+        </div>
+        <button type="button" id="refresh">Scan project</button>
+      </div>
+      <dl class="metrics">
+        <div><dt>Source files</dt><dd data-count="sources">—</dd></div>
+        <div><dt>Page routes</dt><dd data-count="routes">—</dd></div>
+        <div><dt>Components</dt><dd data-count="components">—</dd></div>
+        <div><dt>Hooks</dt><dd data-count="hooks">—</dd></div>
+        <div><dt>API endpoints</dt><dd data-count="endpoints">—</dd></div>
+      </dl>
+      <p id="scan-status" role="status"></p>
+      <section class="suggestions" id="suggestions" aria-labelledby="suggestions-title" hidden>
+        <h2 id="suggestions-title">What to test</h2>
+        <ul id="suggestion-items"></ul>
+      </section>
+    </section>
+    <div class="workflow-tabs" role="tablist" aria-label="Testing workflows">
+      <button type="button" role="tab" id="unit-tab" aria-controls="unit-workflow" aria-selected="true" data-workflow="unit">Unit tests</button>
+      <button type="button" role="tab" id="e2e-tab" aria-controls="e2e-workflow" aria-selected="false" tabindex="-1" data-workflow="e2e">End-to-end tests</button>
+    </div>
+    <div id="unit-workflow" role="tabpanel" aria-labelledby="unit-tab">
       <section class="panel setup" id="unit" aria-labelledby="unit-title">
         <div class="section-heading"><h2 id="unit-title">Unit tests</h2><span class="status" data-status></span></div>
-        <div data-details></div>
         <form data-type="unit">
           <label for="unit-script">Unit test script</label>
           <div class="form-row"><select id="unit-script" required disabled></select><button disabled>Run unit tests</button></div>
           <button type="button" class="secondary coverage-button" id="run-coverage" disabled>Run with coverage</button>
         </form>
       </section>
+      <section class="panel draft" aria-labelledby="draft-title">
+        <div class="section-heading"><h2 id="draft-title">Generate a unit test</h2></div>
+        <form id="draft-form">
+          <div class="draft-fields">
+            <div>
+              <label for="source-filter">Filter source files</label>
+              <input type="search" id="source-filter" placeholder="Search by path" disabled>
+            </div>
+            <div>
+              <label for="draft-source">Source file</label>
+              <select id="draft-source" required disabled></select>
+            </div>
+            <div>
+              <label for="draft-runner">Unit test runner</label>
+              <select id="draft-runner" required disabled></select>
+            </div>
+            <div>
+              <label for="draft-context">Nearby test example <span class="optional">(optional)</span></label>
+              <select id="draft-context" disabled></select>
+            </div>
+          </div>
+          <div class="draft-actions">
+            <p id="draft-guidance">Scan the project to find source files and unit test runners.</p>
+            <button id="generate-unit" disabled>Generate draft</button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div id="e2e-workflow" role="tabpanel" aria-labelledby="e2e-tab" hidden>
       <section class="panel setup" id="e2e" aria-labelledby="e2e-title">
         <div class="section-heading"><h2 id="e2e-title">End-to-end tests</h2><span class="status" data-status></span></div>
-        <div data-details></div>
         <form data-type="e2e">
           <label for="e2e-script">E2E test script</label>
           <div class="form-row"><select id="e2e-script" required disabled></select><button disabled>Run E2E tests</button></div>
         </form>
       </section>
+      <section class="panel draft" aria-labelledby="e2e-draft-title">
+        <h2 id="e2e-draft-title">Generate an end-to-end test</h2>
+        <form id="e2e-draft-form" aria-labelledby="e2e-draft-title">
+          <div class="e2e-fields">
+            <div>
+              <label for="e2e-page">Page source <span class="optional">(optional)</span></label>
+              <select id="e2e-page" disabled></select>
+            </div>
+            <div>
+              <label for="e2e-route">Starting route</label>
+              <input id="e2e-route" placeholder="/products" maxlength="500" required disabled>
+            </div>
+            <div>
+              <label for="e2e-directory">Playwright test folder</label>
+              <input id="e2e-directory" placeholder="tests/e2e" maxlength="240" required disabled>
+            </div>
+            <div class="flow-field">
+              <label for="e2e-flow">User flow</label>
+              <textarea id="e2e-flow" rows="2" maxlength="1500" placeholder="For example, click About from the home page." required disabled></textarea>
+            </div>
+            <div class="flow-field">
+              <label for="e2e-outcome">Expected outcome</label>
+              <textarea id="e2e-outcome" rows="2" maxlength="1000" placeholder="For example, the About heading is visible." required disabled></textarea>
+            </div>
+          </div>
+          <div class="draft-actions">
+            <p id="e2e-draft-guidance">Scan the project to check for Playwright.</p>
+            <button id="generate-e2e" disabled>Generate E2E draft</button>
+          </div>
+        </form>
+      </section>
     </div>
-    <section class="panel draft" aria-labelledby="draft-title">
-      <div class="section-heading"><h2 id="draft-title">Generate a unit test</h2></div>
-      <form id="draft-form">
-        <div class="draft-fields">
-          <div>
-            <label for="source-filter">Filter source files</label>
-            <input type="search" id="source-filter" placeholder="Search by path" disabled>
-          </div>
-          <div>
-            <label for="draft-source">Source file</label>
-            <select id="draft-source" required disabled></select>
-          </div>
-          <div>
-            <label for="draft-runner">Unit test runner</label>
-            <select id="draft-runner" required disabled></select>
-          </div>
-          <div>
-            <label for="draft-context">Nearby test example <span class="optional">(optional)</span></label>
-            <select id="draft-context" disabled></select>
-          </div>
-        </div>
-        <div class="draft-actions">
-          <p id="draft-guidance">Scan the project to find source files and unit test runners.</p>
-          <button id="generate-unit" disabled>Generate draft</button>
-        </div>
-      </form>
-      <div class="draft-divider"></div>
-      <h2 id="e2e-draft-title">Generate an end-to-end test</h2>
-      <form id="e2e-draft-form" aria-labelledby="e2e-draft-title">
-        <div class="e2e-fields">
-          <div>
-            <label for="e2e-page">Page source <span class="optional">(optional)</span></label>
-            <select id="e2e-page" disabled></select>
-          </div>
-          <div>
-            <label for="e2e-route">Starting route</label>
-            <input id="e2e-route" placeholder="/products" maxlength="500" required disabled>
-          </div>
-          <div>
-            <label for="e2e-directory">Playwright test folder</label>
-            <input id="e2e-directory" placeholder="tests/e2e" maxlength="240" required disabled>
-          </div>
-          <div class="flow-field">
-            <label for="e2e-flow">User flow</label>
-            <textarea id="e2e-flow" rows="2" maxlength="1500" placeholder="For example, click About from the home page." required disabled></textarea>
-          </div>
-          <div class="flow-field">
-            <label for="e2e-outcome">Expected outcome</label>
-            <textarea id="e2e-outcome" rows="2" maxlength="1000" placeholder="For example, the About heading is visible." required disabled></textarea>
-          </div>
-        </div>
-        <div class="draft-actions">
-          <p id="e2e-draft-guidance">Scan the project to check for Playwright.</p>
-          <button id="generate-e2e" disabled>Generate E2E draft</button>
-        </div>
-      </form>
+    <section class="panel readiness" id="readiness" aria-labelledby="readiness-title">
+      <div class="section-heading">
+        <h2 id="readiness-title">Testing readiness checklist</h2>
+        <div id="readiness-summary" class="readiness-summary"></div>
+      </div>
+      <p class="readiness-note">Scanning checks your setup. Apply any suggested changes in your app, then select Scan project again.</p>
+      <ul id="readiness-items" class="readiness-items"></ul>
+    </section>
+    <div class="panel draft" id="draft-results" hidden>
       <p id="draft-status" role="status" hidden></p>
       <div id="draft-review" class="review" hidden>
         <div class="section-heading">
@@ -108,15 +145,15 @@
           <button type="button" id="save-draft">Save test</button>
         </div>
       </div>
-    </section>
-    <section class="panel console" aria-labelledby="console-title">
+    </div>
+    <section class="panel console" id="test-console" aria-labelledby="console-title">
       <div class="section-heading">
         <div class="console-heading"><h2 id="console-title">Test output</h2><span class="status" id="run-state" role="status">Idle</span></div>
         <button type="button" class="console-button" id="stop" disabled>Stop run</button>
       </div>
       <pre id="output" tabindex="0" aria-label="Test output">Choose a script to start a test run.</pre>
     </section>
-    <section class="panel files" aria-labelledby="files-title">
+    <section class="panel files" id="test-files" aria-labelledby="files-title">
       <div class="section-heading"><h2 id="files-title">Existing test files</h2><span id="file-count"></span></div>
       <div class="file-grid">
         <div class="file-sidebar">

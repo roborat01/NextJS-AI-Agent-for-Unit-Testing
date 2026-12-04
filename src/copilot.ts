@@ -68,11 +68,25 @@ export async function reviewExistingTest(path: string, source: string, instructi
   ]);
 }
 
-async function requestDraft(prompt: string[]): Promise<string> {
+async function withCopilotClient<T>(action: (client: CopilotClient) => Promise<T>): Promise<T> {
   const client = new CopilotClient({ mode: "coding-agent" });
-
   try {
     await client.start();
+    return await action(client);
+  } finally {
+    await client.stop();
+  }
+}
+
+export function getCopilotSignIn(): Promise<"signed-in" | "sign-in-needed"> {
+  return withCopilotClient(async (client) => {
+    const auth = await client.getAuthStatus();
+    return auth.isAuthenticated ? "signed-in" : "sign-in-needed";
+  });
+}
+
+async function requestDraft(prompt: string[]): Promise<string> {
+  return withCopilotClient(async (client) => {
     const auth = await client.getAuthStatus();
     if (!auth.isAuthenticated) {
       throw new Error(signInMessage);
@@ -94,9 +108,5 @@ async function requestDraft(prompt: string[]): Promise<string> {
     }
 
     return content.replace(/^```[^\r\n]*\r?\n([\s\S]*?)\r?\n```$/, "$1");
-  } catch (error) {
-    throw draftError(error);
-  } finally {
-    await client.stop();
-  }
+  }).catch((error: unknown) => { throw draftError(error); });
 }

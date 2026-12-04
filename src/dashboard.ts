@@ -7,12 +7,16 @@ import { stripVTControlCharacters } from "node:util";
 import { openProject } from "./project.js";
 import { scanProject } from "./scan.js";
 import { listProjectFiles, readProjectFile } from "./project-files.js";
+import { projectOverview } from "./project-overview.js";
 import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirectory } from "./e2e-project.js";
 import { saveTestDraft, StaleTestError, unitTestPath, type TestDraft } from "./test-draft.js";
 
 const host = "127.0.0.1";
 const assets = {
   "/": ["index.html", "text/html; charset=utf-8"],
+  "/docs": ["docs.html", "text/html; charset=utf-8"],
+  "/docs.js": ["docs.js", "text/javascript; charset=utf-8"],
+  "/docs.css": ["docs.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
 } as const;
@@ -76,7 +80,11 @@ export async function startDashboard(root: string, openBrowser: boolean) {
     const url = new URL(origin + request.url);
     if (request.method === "GET" && Object.hasOwn(assets, url.pathname)) {
       const [file, contentType] = assets[url.pathname as keyof typeof assets];
-      const content = await readFile(new URL(`../dashboard/${file}`, import.meta.url));
+      let content = await readFile(new URL(`../dashboard/${file}`, import.meta.url), "utf8");
+      if (file === "docs.html") {
+        const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+        content = content.replaceAll("PACKAGE_VERSION", typeof version === "string" && /^[\w.+-]+$/.test(version) ? version : "VERSION");
+      }
       response.writeHead(200, { "Content-Type": contentType });
       response.end(content);
       return;
@@ -86,16 +94,25 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       return;
     }
 
+    if (request.method === "GET" && url.pathname === "/api/copilot-status") {
+      const status = await import("./copilot.js")
+        .then(({ getCopilotSignIn }) => getCopilotSignIn())
+        .catch(() => "unavailable");
+      sendJson(response, 200, { status });
+      return;
+    }
+
     if (request.method === "GET" && url.pathname === "/api/project") {
       const { manifest } = await openProject(root);
-      const [scan, { files, sources }] = await Promise.all([scanProject(root, manifest), listProjectFiles(root)]);
+      const [scan, inventory] = await Promise.all([scanProject(root, manifest), listProjectFiles(root)]);
+      const pages = discoverRoutes(inventory.sources);
+      const { files, overview } = await projectOverview(root, manifest, scan, inventory, new Set(pages.map((page) => page.path)).size);
       knownFiles = new Map(files.map((file) => [file.path, file.type]));
-      knownSources = new Set(sources);
-      const pages = discoverRoutes(sources);
+      knownSources = new Set(inventory.sources);
       routes = new Map(pages.map((route) => [route.source, route.path]));
       const playwright = scan.e2e.runners.find((runner) => runner.id === "playwright");
       const e2eDirectory = await suggestE2eDirectory(root, playwright?.configs ?? []);
-      sendJson(response, 200, { scan, files, sources, pages, e2eDirectory });
+      sendJson(response, 200, { scan, files, sources: inventory.sources, pages, e2eDirectory, overview });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/file") {

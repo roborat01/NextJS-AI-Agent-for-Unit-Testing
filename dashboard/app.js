@@ -32,6 +32,14 @@ let selectedFile;
 let previewRequest;
 let currentDraft;
 let draftBusy = false;
+let copilotStatusRequest;
+let workflow = "unit";
+const tabs = [...document.querySelectorAll("[role=tab]")];
+const testOutput = {
+  unit: { text: "", state: "idle", label: "Idle" },
+  e2e: { text: "", state: "idle", label: "Idle" },
+};
+const draftMessages = { unit: {}, e2e: {} };
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -61,16 +69,94 @@ function setStatus(node, state, text) {
   node.textContent = text;
 }
 
+async function refreshCopilotStatus() {
+  const badge = byId("copilot-status");
+  copilotStatusRequest?.abort();
+  const request = new AbortController();
+  copilotStatusRequest = request;
+  setStatus(badge, "", "Checking Copilot…");
+  try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
+    const response = await api("/api/copilot-status", { signal });
+    const { status } = await response.json();
+    if (request.signal.aborted) return;
+    if (status === "signed-in") {
+      setStatus(badge, "ready", "Copilot signed in");
+      return;
+    }
+    if (status === "sign-in-needed") {
+      setStatus(badge, "review", "Copilot sign-in needed");
+      return;
+    }
+  } catch {
+    // Project scanning and test runs are independent of the Copilot status check.
+  }
+  if (!request.signal.aborted) setStatus(badge, "review", "Copilot status unavailable");
+}
+
 function updateRunControls() {
   for (const form of forms) {
     const select = form.querySelector("select");
     form.querySelector("button").disabled = Boolean(activeRun) || select.disabled || !select.value;
   }
-  stop.disabled = !activeRun;
+  stop.disabled = activeRun?.type !== workflow;
   const unit = byId("unit-script");
   const available = !unit.disabled && Boolean(project?.scan.coverageScripts[unit.value]);
   coverageButton.disabled = Boolean(activeRun) || !available;
   coverageButton.title = available ? "" : "Select a compatible Jest or Vitest script";
+}
+
+function renderOverview({ counts, checks, suggestions }) {
+  for (const metric of document.querySelectorAll("[data-count]")) {
+    metric.textContent = counts[metric.dataset.count].toLocaleString();
+  }
+  byId("suggestions").hidden = suggestions.length === 0;
+  byId("suggestion-items").replaceChildren(...suggestions.map((text) => element("li", text)));
+  renderReadiness(checks);
+}
+
+function renderReadiness(checks) {
+  checks = checks.filter((check) => check.scope === workflow);
+  const labels = { ready: "Ready", missing: "Missing", review: "Review" };
+  byId("readiness-summary").replaceChildren(...Object.entries(labels).map(([status, label]) => {
+    const badge = element("span");
+    badge.className = "status";
+    setStatus(badge, status, `${checks.filter((check) => check.status === status).length} ${label.toLowerCase()}`);
+    return badge;
+  }));
+  byId("readiness-items").replaceChildren(...checks.map(({ label, status, details, steps = [] }) => {
+    const item = element("li");
+    item.className = "readiness-item";
+    const heading = element("div");
+    heading.className = "section-heading";
+    const badge = element("span");
+    badge.className = "status";
+    setStatus(badge, status, labels[status]);
+    heading.append(element("h3", label), badge);
+    item.append(heading);
+    item.append(...details.map((detail) => element("p", detail)));
+    if (steps.length) {
+      const guidance = element("div");
+      guidance.className = "readiness-steps";
+      guidance.append(element("strong", status === "missing" ? "How to fix" : "What to check"));
+      for (const step of steps) {
+        const row = element("p");
+        const doc = step.match(/^(.*?)(https:\/\/nextjs\.org\/docs\/\S+)$/);
+        if (doc) {
+          const link = element("a", "Next.js setup guide");
+          link.href = doc[2];
+          link.target = "_blank";
+          link.rel = "noopener";
+          row.append(doc[1], link);
+        } else {
+          row.textContent = step;
+        }
+        guidance.append(row);
+      }
+      item.append(guidance);
+    }
+    return item;
+  }));
 }
 
 function renderSetup(type, setup, manager) {
@@ -78,37 +164,6 @@ function renderSetup(type, setup, manager) {
   const status = section.querySelector("[data-status]");
   const label = { ready: "Ready", review: "Review setup", missing: "Setup needed" };
   setStatus(status, setup.status, label[setup.status]);
-
-  const details = section.querySelector("[data-details]");
-  details.replaceChildren();
-  for (const runner of setup.runners) {
-    const row = element("p");
-    const evidence = [
-      ...(runner.declared ? [runner.dependency] : []),
-      ...runner.configs,
-    ];
-    row.append(element("strong", runner.label));
-    if (evidence.length) row.append(` · ${evidence.join(", ")}`);
-    details.append(row);
-  }
-  if (setup.guidance.length) {
-    const list = element("ul");
-    for (const step of setup.guidance) {
-      const item = element("li");
-      const doc = step.match(/^(.*?)(https:\/\/nextjs\.org\/docs\/\S+)$/);
-      if (doc) {
-        const link = element("a", "Next.js setup guide");
-        link.href = doc[2];
-        link.target = "_blank";
-        link.rel = "noopener";
-        item.append(doc[1], link);
-      } else {
-        item.textContent = step;
-      }
-      list.append(item);
-    }
-    details.append(list);
-  }
 
   const select = section.querySelector("select");
   const previous = select.value;
@@ -141,8 +196,17 @@ async function selectFile(path) {
   }
 }
 
+function clearFilePreview() {
+  previewRequest?.abort();
+  selectedFile = undefined;
+  analysisInstructions.value = "";
+  byId("source-path").textContent = "Source preview";
+  byId("file-source").textContent = "Select a test file to view its source.";
+  updateAnalysisControls();
+}
+
 function renderFiles() {
-  const files = project?.files ?? [];
+  const files = (project?.files ?? []).filter(({ type }) => type === workflow || type === "other");
   const query = filter.value.trim().toLowerCase();
   const shown = files.filter(({ path }) => path.toLowerCase().includes(query));
   byId("file-count").textContent = `${files.length} ${files.length === 1 ? "file" : "files"}`;
@@ -220,14 +284,23 @@ function updateE2eControls() {
     : "Set up Playwright using the guidance above, then scan again.";
 }
 
-function showDraftStatus(message, state = "") {
+function renderDraftResults() {
+  const { message = "", state = "" } = draftMessages[workflow];
+  const hasDraft = currentDraft?.workflow === workflow;
   setStatus(draftStatus, state, message);
   draftStatus.hidden = !message;
+  byId("draft-review").hidden = !hasDraft;
+  byId("draft-results").hidden = !message && !hasDraft;
+}
+
+function showDraftStatus(scope, message, state = "") {
+  draftMessages[scope] = { message, state };
+  renderDraftResults();
 }
 
 function showDraft(draft) {
   currentDraft = draft;
-  byId("draft-review").hidden = !draft;
+  renderDraftResults();
   if (!draft) return;
   const review = draft.type === "review";
   byId("draft-review-title").textContent = review ? "Review test changes" : "Review new test";
@@ -268,10 +341,11 @@ function showDraft(draft) {
 
 async function generateDraft(type, input, runner) {
   if (draftBusy) return;
+  const scope = workflow;
   draftBusy = true;
   renderDraftControls();
   const review = type === "review";
-  showDraftStatus(review ? "Analyzing with Copilot…" : "Generating with Copilot…");
+  showDraftStatus(scope, review ? "Analyzing with Copilot…" : "Generating with Copilot…");
   if (review) draftStatus.scrollIntoView({ block: "nearest" });
   try {
     const response = await api(`/api/${type}-draft`, {
@@ -282,14 +356,14 @@ async function generateDraft(type, input, runner) {
     const result = await response.json();
     if (result.unchanged) {
       showDraft(undefined);
-      showDraftStatus("Copilot suggested no changes.");
+      showDraftStatus(scope, "Copilot suggested no changes.");
     } else {
-      showDraft({ ...result, runner });
-      showDraftStatus("");
-      if (review) byId("draft-diff").focus();
+      showDraft({ ...result, runner, workflow: scope });
+      showDraftStatus(scope, "");
+      if (review && workflow === scope) byId("draft-diff").focus();
     }
   } catch (error) {
-    showDraftStatus(error.message, "failed");
+    showDraftStatus(scope, error.message, "failed");
   } finally {
     draftBusy = false;
     renderDraftControls();
@@ -297,8 +371,8 @@ async function generateDraft(type, input, runner) {
 }
 
 async function saveDraft() {
-  if (draftBusy || !currentDraft) return;
-  const { id, runner, type } = currentDraft;
+  if (draftBusy || currentDraft?.workflow !== workflow) return;
+  const { id, runner, type, workflow: scope } = currentDraft;
   draftBusy = true;
   renderDraftControls();
   try {
@@ -311,19 +385,19 @@ async function saveDraft() {
     showDraft(undefined);
     await scan();
     if (type === "review") {
-      showDraftStatus(`Applied changes to ${path}.`);
+      showDraftStatus(scope, `Applied changes to ${path}.`);
     } else {
       const scripts = project?.scan[type].runners.find((item) => item.id === runner)?.scripts ?? [];
       const select = byId(`${type}-script`);
       if (!scripts.includes(select.value)) {
         select.value = scripts.length === 1 ? scripts[0] : "";
       }
-      showDraftStatus(`Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
+      showDraftStatus(scope, `Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
     }
     updateRunControls();
-    if (project?.files.some((file) => file.path === path)) await selectFile(path);
+    if (workflow === scope && project?.files.some((file) => file.path === path)) await selectFile(path);
   } catch (error) {
-    showDraftStatus(error.message, "failed");
+    showDraftStatus(scope, error.message, "failed");
   } finally {
     draftBusy = false;
     renderDraftControls();
@@ -332,50 +406,67 @@ async function saveDraft() {
 
 async function scan() {
   refresh.disabled = true;
+  byId("scan-status").textContent = "Scanning project…";
   showNotice("");
   try {
     project = await (await api("/api/project")).json();
     if (!e2eDirectory.value) e2eDirectory.value = project.e2eDirectory;
     const { name, packageManager, unit, e2e } = project.scan;
     byId("project").textContent = name;
-    byId("manager").textContent = packageManager.name ?? "Package manager needs review";
+    const manager = byId("manager");
+    manager.textContent = packageManager.name ? `Package manager · ${packageManager.name}` : "Package manager needs review";
+    manager.hidden = false;
     if (!packageManager.name) showNotice(`Conflicting lockfiles found (${packageManager.source}). Set packageManager in package.json and scan again.`);
+    renderOverview(project.overview);
+    byId("scan-status").textContent = `Scanned at ${new Date().toLocaleTimeString()}. Components and hooks are counted by source file.`;
     renderSetup("unit", unit, packageManager.name);
     renderSetup("e2e", e2e, packageManager.name);
     renderFiles();
     renderDraftControls();
-    if (selectedFile && project.files.some(({ path }) => path === selectedFile)) {
+    if (selectedFile && project.files.some(({ path, type }) => path === selectedFile && (type === workflow || type === "other"))) {
       selectFile(selectedFile);
     } else if (selectedFile) {
-      previewRequest?.abort();
-      selectedFile = undefined;
-      updateAnalysisControls();
-      byId("source-path").textContent = "Source preview";
-      byId("file-source").textContent = "Select a test file to view its source.";
+      clearFilePreview();
     }
     updateRunControls();
   } catch (error) {
     showNotice(error.message);
+    const scanStatus = project ? "Scan failed. Showing the last results." : "Scan failed.";
+    byId("scan-status").textContent = `${scanStatus} Check that the app folder and its package.json are readable, then scan again.`;
     if (!project) byId("project").textContent = "Project unavailable";
   } finally {
     refresh.disabled = false;
   }
 }
 
-function appendOutput(text) {
+function renderRunOutput() {
+  const run = testOutput[workflow];
+  setStatus(byId("run-state"), run.state, run.label);
+  output.textContent = run.text || (run.state === "idle" && run.label === "Idle" ? "Choose a script to start a test run." : "");
+}
+
+function appendOutput(type, text) {
+  const run = testOutput[type];
+  run.text = (run.text + text).slice(-240_000);
+  if (type !== workflow) return;
   const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 24;
-  output.textContent = (output.textContent + text).slice(-240_000);
+  output.textContent = run.text;
   if (atBottom) output.scrollTop = output.scrollHeight;
 }
 
 async function runTest(type, script, coverage = false) {
   if (activeRun || !script) return;
   const controller = new AbortController();
-  activeRun = controller;
+  activeRun = { type, controller };
+  const run = testOutput[type];
+  run.text = "";
+  const updateStatus = (state, label) => {
+    Object.assign(run, { state, label });
+    if (type === workflow) setStatus(byId("run-state"), state, label);
+  };
+  updateStatus("running", "Running");
+  renderRunOutput();
   updateRunControls();
-  const state = byId("run-state");
-  setStatus(state, "running", "Running");
-  output.textContent = "";
 
   try {
     const response = await api("/api/run", {
@@ -392,15 +483,15 @@ async function runTest(type, script, coverage = false) {
       pending = lines.pop();
       for (const line of lines) {
         const event = JSON.parse(line);
-        if (event.type === "start") appendOutput(`$ ${event.command}\n\n`);
-        if (event.type === "output") appendOutput(event.text);
-        if (event.type === "error") appendOutput(`\n${event.message}\n`);
+        if (event.type === "start") appendOutput(type, `$ ${event.command}\n\n`);
+        if (event.type === "output") appendOutput(type, event.text);
+        if (event.type === "error") appendOutput(type, `\n${event.message}\n`);
         if (event.type === "finish") {
           finished = true;
           if (event.code === 0) {
-            setStatus(state, "passed", "Passed");
+            updateStatus("passed", "Passed");
           } else {
-            setStatus(state, "failed", event.signal ? `Stopped (${event.signal})` : `Failed (exit ${event.code ?? "unknown"})`);
+            updateStatus("failed", event.signal ? `Stopped (${event.signal})` : `Failed (exit ${event.code ?? "unknown"})`);
           }
         }
       }
@@ -408,16 +499,51 @@ async function runTest(type, script, coverage = false) {
     if (!finished) throw new Error("The connection closed before the test run reported a result.");
   } catch (error) {
     if (controller.signal.aborted) {
-      setStatus(state, "idle", "Stopped");
-      appendOutput("\nRun stopped.\n");
+      updateStatus("idle", "Stopped");
+      appendOutput(type, "\nRun stopped.\n");
     } else {
-      setStatus(state, "failed", "Run failed");
-      appendOutput(`\n${error.message}\n`);
+      updateStatus("failed", "Run failed");
+      appendOutput(type, `\n${error.message}\n`);
     }
   } finally {
     activeRun = undefined;
     updateRunControls();
   }
+}
+
+function switchWorkflow(type) {
+  if (workflow !== type) {
+    workflow = type;
+    clearFilePreview();
+    filter.value = "";
+  }
+  for (const tab of tabs) {
+    const selected = tab.dataset.workflow === type;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+  // Move the shared views into the active panel so each tab has its own visible workflow.
+  const panel = byId(`${type}-workflow`);
+  panel.prepend(byId("readiness"));
+  panel.append(byId("draft-results"), byId("test-console"), byId("test-files"));
+  renderReadiness(project?.overview.checks ?? []);
+  renderDraftResults();
+  renderRunOutput();
+  renderFiles();
+  updateRunControls();
+}
+
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener("click", () => switchWorkflow(tab.dataset.workflow));
+  tab.addEventListener("keydown", (event) => {
+    const nextIndex = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    const next = tabs[nextIndex];
+    switchWorkflow(next.dataset.workflow);
+    next.focus();
+  });
 }
 
 for (const form of forms) {
@@ -428,14 +554,17 @@ for (const form of forms) {
     runTest(form.dataset.type, select.value);
   });
 }
-stop.addEventListener("click", () => activeRun?.abort());
+stop.addEventListener("click", () => activeRun?.controller.abort());
 coverageButton.addEventListener("click", () => runTest("unit", byId("unit-script").value, true));
 byId("analysis-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (analysisButton.disabled) return;
   generateDraft("review", { path: selectedFile, instructions: analysisInstructions.value });
 });
-refresh.addEventListener("click", scan);
+refresh.addEventListener("click", () => {
+  refreshCopilotStatus();
+  scan();
+});
 filter.addEventListener("input", renderFiles);
 sourceFilter.addEventListener("input", renderDraftControls);
 sourceSelect.addEventListener("change", renderDraftControls);
@@ -464,8 +593,10 @@ byId("save-draft").addEventListener("click", saveDraft);
 byId("discard-draft").addEventListener("click", () => {
   const field = currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
   showDraft(undefined);
-  showDraftStatus("");
+  showDraftStatus(workflow, "");
   renderDraftControls();
   field.focus();
 });
+switchWorkflow(workflow);
+refreshCopilotStatus();
 scan();

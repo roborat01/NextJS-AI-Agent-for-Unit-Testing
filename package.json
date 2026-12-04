@@ -1,19 +1,25 @@
 {
   "name": "nextjs-test-agent",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "Local test generation tooling for Next.js projects",
   "type": "module",
   "bin": {
     "next-test": "dist/cli.js"
   },
-  "files": ["dist", "dashboard"],
+  "files": [
+    "dist",
+    "dashboard",
+    "EXAMPLE-RUN.md"
+  ],
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "pack:local": "npm pack",
+    "pack:patch": "npm version patch --no-git-tag-version && npm run pack:local"
   },
   "dependencies": {
     "@microsoft/copilot-sdk": "2.0.6"

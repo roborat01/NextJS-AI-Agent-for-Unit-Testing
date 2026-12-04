@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Documentation · Next.js Test Agent</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css">
+  <script type="module" src="/docs.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap brand">
+      <span class="brand-icon" aria-hidden="true">&gt;_</span>
+      <span>Next.js Test Agent</span>
+      <nav class="page-nav" aria-label="Main navigation">
+        <a href="/">Dashboard</a>
+        <a href="/docs" aria-current="page">Documentation</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap docs">
+    <header class="docs-intro">
+      <h1>Documentation</h1>
+      <p>Set up the CLI, understand what happens during a scan or draft, and run your first test.</p>
+    </header>
+    <div class="docs-layout">
+      <nav class="docs-contents" aria-label="On this page">
+        <h2>On this page</h2>
+        <a href="#install">Install and launch</a>
+        <a href="#workflow">How it works</a>
+        <a href="#features">Testing features</a>
+        <a href="#commands">CLI commands</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+      <div class="docs-content">
+        <section class="panel docs-section" id="install" aria-labelledby="install-title">
+          <div class="docs-section-heading">
+            <div>
+              <h2 id="install-title">Install and launch</h2>
+              <p>Use Node.js 22.12 or newer. These commands are for Windows PowerShell.</p>
+            </div>
+            <div class="docs-manager">
+              <label for="docs-manager">App package manager</label>
+              <select id="docs-manager">
+                <option value="pnpm">pnpm</option>
+                <option value="npm">npm</option>
+              </select>
+            </div>
+          </div>
+          <div class="command">
+            <div class="command-heading">
+              <h3 id="pack-title">Build a tarball</h3>
+              <button type="button" class="secondary copy-command" aria-label="Copy build tarball commands" hidden>Copy</button>
+            </div>
+            <p>Run from the library repository root. The pack script builds the library.</p>
+            <pre><code>npm.cmd ci
+npm.cmd run pack:local</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-heading">
+              <h3>Install in your Next.js app</h3>
+              <button type="button" class="secondary copy-command" aria-label="Copy tarball install command" hidden>Copy</button>
+            </div>
+            <p>Copy the tarball beside the app’s <code>package.json</code>. Run this from that folder, using the filename printed by your pack command.</p>
+            <pre><code data-npm="npm.cmd install -D ./nextjs-test-agent-PACKAGE_VERSION.tgz">pnpm.cmd add -D ./nextjs-test-agent-PACKAGE_VERSION.tgz</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-heading">
+              <h3>Open the dashboard</h3>
+              <button type="button" class="secondary copy-command" aria-label="Copy dashboard command" hidden>Copy</button>
+            </div>
+            <p>Run from your Next.js app. Keep the terminal open while using the dashboard.</p>
+            <pre><code data-npm="npm.cmd exec -- next-test dashboard">pnpm.cmd exec next-test dashboard</code></pre>
+          </div>
+          <details class="docs-detail">
+            <summary>Link the library for local development</summary>
+            <p>Install dependencies and run <code>npm.cmd run build</code> from the library root first. From <code>examples/sample-next-app</code>, link back to the library root with the command below. For another app, adjust the relative path. After TypeScript changes, rebuild the library and restart the dashboard. Check project config changes before committing a temporary link. <a href="https://pnpm.io/cli/link" target="_blank" rel="noopener">pnpm link reference</a></p>
+            <div class="command">
+              <div class="command-heading">
+                <h3>Link from the sample app</h3>
+                <button type="button" class="secondary copy-command" aria-label="Copy local link command" hidden>Copy</button>
+              </div>
+              <pre><code data-npm="npm.cmd link ../..">pnpm.cmd link ../..</code></pre>
+            </div>
+          </details>
+        </section>
+
+        <section class="panel docs-section" id="workflow" aria-labelledby="workflow-title">
+          <h2 id="workflow-title">How it works</h2>
+          <p>Launch the dashboard from any terminal, including VS Code. Scanning, review, saving approved tests, and test execution happen on your computer. Generating or analyzing a test sends your selected context and instructions to a hosted Copilot model through the SDK.</p>
+          <figure class="docs-figure">
+            <figcaption>Workflow diagram</figcaption>
+            <div class="workflow-diagram">
+              <div class="diagram-lane local-lane">
+                <h3>Your computer</h3>
+                <ul class="flow-nodes">
+                  <li><strong>Terminal</strong><span>Starts the dashboard</span></li>
+                  <li><strong>Local dashboard</strong><span>Scans files, previews drafts, streams results</span></li>
+                  <li><strong>Next.js app</strong><span>Source, tests, and runner scripts</span></li>
+                </ul>
+              </div>
+              <div class="diagram-link"><strong>Copilot SDK</strong><span>Selected context sent · Draft returned</span></div>
+              <div class="diagram-lane cloud-lane">
+                <h3>GitHub Copilot service</h3>
+                <p>Hosted model generates or reviews test code.</p>
+              </div>
+            </div>
+          </figure>
+          <figure class="docs-figure">
+            <figcaption id="sequence-title">Sequence diagram</figcaption>
+            <div class="sequence-view" role="region" aria-labelledby="sequence-title" tabindex="0">
+              <div class="sequence-actors" aria-hidden="true">
+                <span>Developer</span><span>Dashboard</span><span>Next.js app</span><span>Copilot</span>
+              </div>
+              <ol class="sequence">
+                <li><span class="sequence-event span-dev-dashboard"><span class="sr-only">Developer to dashboard. </span>Launch from the terminal</span></li>
+                <li><span class="sequence-event span-dashboard-app"><span class="sr-only">Dashboard to Next.js app. </span>Scan files and scripts</span></li>
+                <li><span class="sequence-event span-dev-dashboard back"><span class="sr-only">Dashboard to developer. </span>Show readiness</span></li>
+                <li class="sequence-stage"><strong>Optional · Generate or analyze</strong></li>
+                <li><span class="sequence-event span-dashboard-copilot"><span class="sr-only">Dashboard to Copilot. </span>Send selected context via the SDK</span></li>
+                <li><span class="sequence-event span-dashboard-copilot back"><span class="sr-only">Copilot to dashboard. </span>Return proposed test code</span></li>
+                <li><span class="sequence-event span-dev-dashboard back"><span class="sr-only">Dashboard to developer. </span>Preview the diff</span></li>
+                <li><span class="sequence-event span-dashboard-app"><span class="sr-only">Dashboard to Next.js app. </span>Save if approved</span></li>
+                <li class="sequence-stage"><strong>Run a suite</strong></li>
+                <li><span class="sequence-event span-dashboard-app"><span class="sr-only">Dashboard to Next.js app. </span>Run the selected script</span></li>
+                <li><span class="sequence-event span-dashboard-app back"><span class="sr-only">Next.js app to dashboard. </span>Stream logs and exit result</span></li>
+              </ol>
+            </div>
+          </figure>
+        </section>
+
+        <section class="panel docs-section" id="features" aria-labelledby="features-title">
+          <h2 id="features-title">Testing features</h2>
+          <div class="docs-table-wrap">
+            <table class="docs-table">
+              <thead><tr><th scope="col">Feature</th><th scope="col">What you can do</th><th scope="col">Copilot</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Scan and readiness</th><td>Find routes, components, hooks, tests, and runner setup. Apply suggested fixes in your app and scan again.</td><td>Optional</td></tr>
+                <tr><th scope="row">Run tests</th><td>Run recognized Vitest, Jest, Playwright, or Cypress scripts. See live output and stop an active run.</td><td>Optional</td></tr>
+                <tr><th scope="row">Coverage</th><td>Run a compatible Vitest or Jest script with coverage. Readiness detects reports in standard locations.</td><td>Optional</td></tr>
+                <tr><th scope="row">Draft a unit test</th><td>Choose a source file and a detected Vitest or Jest runner. Include a nearby test as an example if useful.</td><td>Required</td></tr>
+                <tr><th scope="row">Draft an E2E test</th><td>Give Playwright a route, flow, and expected outcome. Confirm the destination folder before saving.</td><td>Required</td></tr>
+                <tr><th scope="row">Analyze a test</th><td>Select an existing test and review the proposed diff before applying changes.</td><td>Required</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="command">
+            <div class="command-heading">
+              <h3>Sign in for AI features</h3>
+              <button type="button" class="secondary copy-command" aria-label="Copy Copilot sign-in command" hidden>Copy</button>
+            </div>
+            <p>Sign in to Copilot CLI from the Windows account that launches the dashboard. After authorizing in your browser, select <strong>Scan project</strong> to refresh the sign-in badge. <a href="https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli" target="_blank" rel="noopener">Copilot CLI sign-in guide</a></p>
+            <pre><code>npx.cmd --package @github/copilot -- copilot login</code></pre>
+          </div>
+        </section>
+
+        <section class="panel docs-section" id="commands" aria-labelledby="commands-title">
+          <h2 id="commands-title">CLI commands</h2>
+          <p>Run from your Next.js app with the library installed or linked. Add <code>--project "path/to/app"</code> to target another app.</p>
+          <div class="command">
+            <div class="command-heading"><h3>Inspect test setup as JSON</h3><button type="button" class="secondary copy-command" aria-label="Copy scan command" hidden>Copy</button></div>
+            <p>Omit <code>--json</code> for a readable terminal summary.</p>
+            <pre><code data-npm="npm.cmd exec -- next-test scan --json">pnpm.cmd exec next-test scan --json</code></pre>
+          </div>
+          <div class="command">
+            <div class="command-heading"><h3>Print a Vitest draft</h3><button type="button" class="secondary copy-command" aria-label="Copy Vitest draft command" hidden>Copy</button></div>
+            <p>Requires Copilot sign-in. Replace the example path with a source file in your project.</p>
+            <pre><code data-npm='npm.cmd exec -- next-test draft-unit "path/to/source.ts"'>pnpm.cmd exec next-test draft-unit "path/to/source.ts"</code></pre>
+          </div>
+        </section>
+
+        <section class="panel docs-section" id="troubleshooting" aria-labelledby="troubleshooting-title">
+          <h2 id="troubleshooting-title">Troubleshooting</h2>
+          <details class="docs-detail">
+            <summary>The checklist shows Missing or Review</summary>
+            <p>Open the matching test tab and follow <strong>How to fix</strong> or <strong>What to check</strong>. Apply the changes in your app, then select <strong>Scan project</strong>.</p>
+          </details>
+          <details class="docs-detail">
+            <summary>The installed CLI only shows draft-unit usage</summary>
+            <p>Rebuild and install a fresh tarball with a distinct filename, or rebuild the library if you use a local link. Check the installed commands with <code data-npm="npm.cmd exec -- next-test --help">pnpm.cmd exec next-test --help</code>.</p>
+          </details>
+          <details class="docs-detail">
+            <summary>pnpm cannot find the tarball</summary>
+            <p>Check that the filename in the app’s <code>file:</code> dependency matches the archive on disk. If it changed, add the new local tarball again.</p>
+          </details>
+          <details class="docs-detail">
+            <summary>A test run fails</summary>
+            <p>Check the dashboard’s output and try the same script in your app terminal. For a Playwright browser error, follow the browser install instructions in the E2E readiness checklist.</p>
+          </details>
+        </section>
+      </div>
+    </div>
+    <p id="copy-status" class="sr-only" role="status"></p>
+  </main>
+</body>
+</html>
