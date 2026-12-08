@@ -10,6 +10,7 @@ import { listProjectFiles, readProjectFile } from "./project-files.js";
 import { projectOverview } from "./project-overview.js";
 import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirectory } from "./e2e-project.js";
 import { saveTestDraft, StaleTestError, unitTestPath, type TestDraft } from "./test-draft.js";
+import type { UnitTestOptions } from "./copilot.js";
 import { readBranchCoverage } from "./coverage.js";
 import { projectCommand, startProjectCommand, stopProcess } from "./project-run.js";
 import { validateSourceRefactor } from "./source-refactor.js";
@@ -64,6 +65,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   let knownSources = new Set<string>();
   let routes = new Map<string, string>();
   let draft: TestDraft | undefined;
+  const unitContexts = new WeakMap<TestDraft, { path: string; source: string; options: UnitTestOptions }>();
   let draftBusy = false;
   let validating = false;
   const shutdown = new AbortController();
@@ -141,6 +143,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       const path = input?.source;
       const runner = input?.runner;
       const context = input?.context;
+      const intent = input?.intent;
       if (typeof path !== "string" || !knownSources.has(path) ||
           (runner !== "vitest" && runner !== "jest")) {
         sendJson(response, 400, { error: "Select a scanned source file and a unit test runner." });
@@ -149,6 +152,10 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       if (context !== undefined && (typeof context !== "string" || !knownFiles.has(context) ||
           knownFiles.get(context) === "e2e" || posix.dirname(context) !== posix.dirname(path))) {
         sendJson(response, 400, { error: "Choose a nearby unit test as the optional example." });
+        return;
+      }
+      if (intent !== undefined && (typeof intent !== "string" || intent.length > 1000)) {
+        sendJson(response, 400, { error: "Describe the intended behavior in up to 1,000 characters." });
         return;
       }
       if (draftBusy) {
@@ -176,14 +183,53 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           return;
         }
         const { draftUnitTest } = await import("./copilot.js");
-        const code = await draftUnitTest(path, source, {
+        const options: UnitTestOptions = {
           runner,
           target,
           example: context !== undefined && example !== undefined ? { path: context, source: example } : undefined,
           uncoveredLines: gap?.lines.slice(0, 30),
-        });
+          intent: intent?.trim() || undefined,
+        };
+        const code = await draftUnitTest(path, source, options);
         draft = { id: randomUUID(), type: "unit", path: target, content: code + "\n" };
+        unitContexts.set(draft, { path, source, options });
         sendJson(response, 201, draft);
+      } finally {
+        draftBusy = false;
+      }
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/unit-draft/revise") {
+      const input = await readSelection(request);
+      const feedback = input?.feedback;
+      if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 1000) {
+        sendJson(response, 400, { error: "Enter revision feedback of up to 1,000 characters." });
+        return;
+      }
+      const current = draft;
+      const context = current && unitContexts.get(current);
+      if (draftBusy || current?.type !== "unit" || input?.id !== current.id || !context) {
+        sendJson(response, 409, { error: "This unit draft is no longer available. Generate a new draft." });
+        return;
+      }
+      const { path, source, options } = context;
+      draftBusy = true;
+      try {
+        if (await readProjectFile(root, path) !== source) {
+          sendJson(response, 409, { error: "The source changed since this draft was generated. Generate a new draft." });
+          return;
+        }
+        const { draftUnitTest } = await import("./copilot.js");
+        const code = await draftUnitTest(path, source, {
+          ...options, revision: { draft: current.content, feedback: feedback.trim() },
+        });
+        if (sameText(code, current.content)) {
+          sendJson(response, 200, { unchanged: true });
+          return;
+        }
+        draft = { ...current, id: randomUUID(), content: code + "\n" };
+        unitContexts.set(draft, context);
+        sendJson(response, 200, draft);
       } finally {
         draftBusy = false;
       }

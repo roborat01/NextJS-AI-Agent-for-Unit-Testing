@@ -157,6 +157,10 @@ select { appearance: none; padding-right: 1.9rem; background-image: linear-gradi
 .draft-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; margin-top: .9rem; }
 .draft-actions p { margin-inline-end: auto; color: var(--muted); font-size: .875rem; }
 .draft-actions button { flex-shrink: 0; }
+.unit-draft-intent { margin-top: .85rem; }
+.preview-intent { padding: .7rem .9rem; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.preview-intent strong { display: block; }
+#unit-revision-form { padding: .75rem .9rem; border-top: 1px solid var(--border); }
 #draft-status { color: var(--muted); margin-top: .75rem; }
 #draft-status[data-state="failed"] { color: var(--error); }
 .review { border: 1px solid var(--border); border-radius: .5rem; margin-top: .9rem; min-width: 0; }

@@ -265,13 +265,15 @@ function renderDraftControls() {
   sourceSelect.disabled = draftBusy || matched.length === 0;
   runnerSelect.disabled = draftBusy || runners.length === 0;
   contextSelect.disabled = draftBusy || nearby.length === 0;
+  byId("unit-intent").disabled = draftBusy || !sourceSelect.value;
   generateButton.disabled = draftBusy || !sourceSelect.value || !runnerSelect.value;
   updateRefactorControls();
   byId("discard-draft").disabled = draftBusy;
+  updateUnitRevisionControls();
   byId("draft-guidance").textContent = runners.length
     ? (coverageSource && sourceSelect.value === coverageSource
-      ? "Copilot receives the selected source, uncovered branch lines, and optional example."
-      : "Copilot receives the selected source and optional example.")
+      ? "Copilot receives the source, uncovered branch lines, and any behavior or example you provide."
+      : "Copilot receives the source and any behavior or example you provide.")
     : "Set up Vitest or Jest, then scan again.";
 
   const pages = project?.pages ?? [];
@@ -365,7 +367,12 @@ function showDraft(draft) {
   currentDraft = draft;
   renderDraftResults();
   const source = draft?.type === "source";
+  const unit = draft?.type === "unit";
   byId("refactor-checks").hidden = !source;
+  byId("unit-revision-form").hidden = !unit;
+  byId("unit-feedback").value = "";
+  byId("draft-expected-behavior").hidden = !unit || !draft.intent;
+  byId("draft-intent-text").textContent = unit ? draft.intent || "" : "";
   if (!draft) return;
   if (source) initializeRefactorChecks();
   const review = source || draft.type === "review";
@@ -424,12 +431,46 @@ async function generateDraft(type, input, runner) {
       showDraft(undefined);
       showDraftStatus(scope, result.summary || "Copilot suggested no changes.");
     } else {
-      showDraft({ ...result, runner, workflow: scope });
+      showDraft({ ...result, runner, workflow: scope, intent: type === "unit" ? input.intent : undefined });
       showDraftStatus(scope, result.summary || "");
       if (review && workflow === scope) byId("draft-diff").focus();
     }
   } catch (error) {
     showDraftStatus(scope, error.message, "failed");
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
+}
+
+function updateUnitRevisionControls() {
+  const feedback = byId("unit-feedback");
+  feedback.disabled = draftBusy;
+  byId("revise-unit").disabled = draftBusy || currentDraft?.type !== "unit" || !feedback.value.trim();
+}
+
+async function reviseUnitDraft() {
+  if (byId("revise-unit").disabled || currentDraft.workflow !== workflow) return;
+  const previous = currentDraft;
+  draftBusy = true;
+  renderDraftControls();
+  showDraftStatus(previous.workflow, "Revising the unit draft with Copilot…");
+  try {
+    const response = await api("/api/unit-draft/revise", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: previous.id, feedback: byId("unit-feedback").value.trim() }),
+    });
+    const result = await response.json();
+    if (result.unchanged) {
+      showDraftStatus(previous.workflow, "Copilot returned the same draft. You can revise it again or save it.");
+    } else {
+      showDraft({ ...previous, ...result });
+      showDraftStatus(previous.workflow, "Draft revised. Review it before saving.");
+      if (workflow === previous.workflow) byId("draft-diff").focus();
+    }
+  } catch (error) {
+    showDraftStatus(previous.workflow, error.message, "failed");
   } finally {
     draftBusy = false;
     renderDraftControls();
@@ -758,6 +799,7 @@ filter.addEventListener("input", renderFiles);
 sourceFilter.addEventListener("input", renderDraftControls);
 sourceSelect.addEventListener("change", () => {
   coverageSource = undefined;
+  byId("unit-intent").value = "";
   renderDraftControls();
 });
 runnerSelect.addEventListener("change", renderDraftControls);
@@ -767,6 +809,7 @@ byId("draft-form").addEventListener("submit", (event) => {
   const runner = runnerSelect.value;
   generateDraft("unit", {
     source: sourceSelect.value, runner, context: contextSelect.value || undefined,
+    intent: byId("unit-intent").value.trim() || undefined,
     coverage: Boolean(coverageSource && coverageSource === sourceSelect.value),
   }, runner);
 });
@@ -774,6 +817,7 @@ byId("load-branches").addEventListener("click", () => loadCoverage());
 branchFile.addEventListener("change", renderBranchFile);
 byId("use-branch").addEventListener("click", () => {
   coverageSource = branchFile.value;
+  if (sourceSelect.value !== coverageSource) byId("unit-intent").value = "";
   sourceFilter.value = "";
   renderDraftControls();
   sourceSelect.value = coverageSource;
@@ -837,6 +881,11 @@ byId("e2e-draft-form").addEventListener("submit", (event) => {
   }, "playwright");
 });
 byId("save-draft").addEventListener("click", saveDraft);
+byId("unit-feedback").addEventListener("input", updateUnitRevisionControls);
+byId("unit-revision-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  reviseUnitDraft();
+});
 byId("discard-draft").addEventListener("click", () => {
   const field = currentDraft?.type === "source" ? improveSources
     : currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;

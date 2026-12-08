@@ -78,6 +78,10 @@
               <select id="draft-context" disabled></select>
             </div>
           </div>
+          <div class="unit-draft-intent">
+            <label for="unit-intent">What should this test verify? <span class="optional">(optional)</span></label>
+            <textarea id="unit-intent" rows="2" maxlength="1000" placeholder="Example: Negative amounts should be displayed as refunds." disabled></textarea>
+          </div>
           <div class="draft-actions">
             <p id="draft-guidance">Scan the project to find source files and unit test runners.</p>
             <button id="generate-unit" disabled>Generate draft</button>
@@ -174,7 +178,15 @@
           <div><h3 id="draft-review-title">Review new test</h3><code id="draft-path"></code></div>
           <span id="draft-lines" class="status" data-state="ready"></span>
         </div>
+        <p id="draft-expected-behavior" class="preview-intent" hidden><strong>Original expected behavior</strong> <span id="draft-intent-text"></span></p>
         <pre id="draft-diff" tabindex="0" aria-label="Proposed changes"></pre>
+        <form id="unit-revision-form" hidden>
+          <label for="unit-feedback">Feedback on this draft</label>
+          <textarea id="unit-feedback" rows="2" maxlength="1000" placeholder="Example: Keep the refund case and add an assertion for zero." required></textarea>
+          <div class="inline-actions">
+            <button type="submit" class="secondary" id="revise-unit" disabled>Revise draft</button>
+          </div>
+        </form>
         <div id="refactor-checks" hidden>
           <p>Select the checks to run before and after the refactor. Failed post-change checks trigger a rollback of the source edit.</p>
           <label for="refactor-unit">Unit script</label>

@@ -121,7 +121,7 @@ The header shows whether the Copilot SDK can see your CLI sign-in. Select **Scan
 ## Generate and run tests
 
 - **Scan project** refreshes source, route, component, hook, and API endpoint counts. The readiness checklist shows detected runner setup, test files, and coverage reports from standard locations.
-- For a **unit test**, choose a source file and a detected Vitest or Jest runner. You can include a nearby test as a style example.
+- For a **unit test**, choose a source file and a detected Vitest or Jest runner. Optionally describe the expected behavior and include a nearby test as a style example. Review the preview, use **Revise draft** to give feedback, then select **Save test** when it looks right.
 - For an **E2E test**, enter a concrete starting route, a user flow, and the expected outcome. You can include a discovered page's source as context. Confirm that the destination folder matches your Playwright configuration, especially if `testDir` is computed or differs by browser project.
 - **Run with coverage** streams Jest or Vitest coverage using the selected compatible unit script. For compound scripts, add a dedicated script such as `jest --coverage` or `vitest run --coverage` and scan again. Vitest requires a coverage provider that matches its version.
 - To improve an existing test, select it in **Existing test files**, optionally enter review instructions, then choose **Analyze test**. Review the proposed changes and select **Apply changes** to update the file. If the file changes while you review, analyze it again before applying.
