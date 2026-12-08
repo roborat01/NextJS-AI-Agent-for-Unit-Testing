@@ -49,16 +49,24 @@
       <button type="button" role="tab" id="e2e-tab" aria-controls="e2e-workflow" aria-selected="false" tabindex="-1" data-workflow="e2e">End-to-end tests</button>
     </div>
     <div id="unit-workflow" role="tabpanel" aria-labelledby="unit-tab">
+      <nav class="test-task-links" aria-label="Unit test tasks">
+        <a href="#unit">Run unit suite</a>
+        <a href="#generate-unit-test">Draft a new test</a>
+        <a href="#test-files">Review saved tests</a>
+        <a href="#advanced-unit-tools">Coverage and source tools</a>
+      </nav>
       <section class="panel setup" id="unit" aria-labelledby="unit-title">
-        <div class="section-heading"><h2 id="unit-title">Unit tests</h2><span class="status" data-status></span></div>
+        <div class="section-heading"><h2 id="unit-title">Run the unit suite</h2><span class="status" data-status></span></div>
+        <p class="workflow-hint">Run before editing for a baseline, and again after reviewing your changes. The selected script decides which saved tests run.</p>
         <form data-type="unit">
           <label for="unit-script">Unit test script</label>
           <div class="form-row"><select id="unit-script" required disabled></select><button disabled>Run unit tests</button></div>
           <button type="button" class="secondary coverage-button" id="run-coverage" disabled>Run with coverage</button>
         </form>
       </section>
-      <section class="panel draft" aria-labelledby="draft-title">
-        <div class="section-heading"><h2 id="draft-title">Generate a unit test</h2></div>
+      <section class="panel draft" id="generate-unit-test" aria-labelledby="draft-title">
+        <div class="section-heading"><h2 id="draft-title">Draft a new unit test</h2></div>
+        <p class="workflow-hint">Pick the application file to test. A nearby test can guide the style. Review the new draft before saving it.</p>
         <form id="draft-form">
           <div class="draft-fields">
             <div>
@@ -88,8 +96,9 @@
           </div>
         </form>
       </section>
-      <section class="panel draft" aria-labelledby="improve-title">
-        <h2 id="improve-title">Improve tests and source</h2>
+      <section class="panel draft" id="advanced-unit-tools" aria-labelledby="improve-title">
+        <h2 id="improve-title">Coverage and source tools</h2>
+        <p class="workflow-hint">Use these optional tools to find missing cases or make application code easier to test.</p>
         <div class="improve-tools">
           <div>
             <h3>Coverage gaps</h3>
@@ -214,7 +223,8 @@
       </div>
     </section>
     <section class="panel files" id="test-files" aria-labelledby="files-title">
-      <div class="section-heading"><h2 id="files-title">Existing test files</h2><span id="file-count"></span></div>
+      <div class="section-heading"><h2 id="files-title">Saved test files</h2><span id="file-count"></span></div>
+      <p class="files-hint">Select one file at a time to review its code and request changes. Newly saved tests are marked for this dashboard session.</p>
       <div class="file-grid">
         <div class="file-sidebar">
           <label for="file-filter">Filter test files</label>
@@ -226,7 +236,7 @@
           <form id="analysis-form">
             <label for="analysis-instructions">Review instructions <span class="optional">(optional)</span></label>
             <textarea id="analysis-instructions" rows="2" maxlength="1500" placeholder="For example, give the scenarios more descriptive names." disabled></textarea>
-            <button id="analyze-test" type="submit" class="secondary" disabled>Analyze test</button>
+            <button id="analyze-test" type="submit" class="secondary" disabled>Review selected test</button>
           </form>
           <form id="failure-form" hidden>
             <h3>Diagnose last failure</h3>
@@ -243,6 +253,10 @@
           </form>
           <pre id="file-source" tabindex="0" aria-label="Test file source">Select a test file to view its source.</pre>
         </div>
+      </div>
+      <div class="files-run">
+        <p class="workflow-hint">After reviewing your tests, run the selected suite to check the saved changes together.</p>
+        <button type="button" id="run-reviewed-suite" disabled>Run unit suite</button>
       </div>
     </section>
   </main>

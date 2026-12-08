@@ -29,12 +29,13 @@
       <nav class="docs-contents" aria-label="On this page">
         <h2>On this page</h2>
         <a href="#use-cases">What you can do today</a>
+        <a href="#unit-workflows">Unit test workflows</a>
         <a href="#install">Install and launch</a>
         <a href="#workflow">How it works</a>
         <a href="#features">Testing features</a>
         <a href="#commands">CLI commands</a>
         <a href="#troubleshooting">Troubleshooting</a>
-        <a href="#roadmap">Improve tests and source</a>
+        <a href="#roadmap">Coverage and source tools</a>
       </nav>
       <div class="docs-content">
         <section class="panel docs-section" id="use-cases" aria-labelledby="use-cases-title">
@@ -53,7 +54,18 @@
               <p>Run a compatible unit script with coverage. Choose a file with uncovered branches and select <strong>Use in unit draft</strong> to include the candidate lines in the next draft.</p>
             </article>
           </div>
-          <p>See <a href="#roadmap">Improve tests and source</a> for source analysis, refactor review, and the checks that protect existing behavior.</p>
+          <p>See <a href="#roadmap">Coverage and source tools</a> for source analysis and refactor validation.</p>
+        </section>
+
+        <section class="panel docs-section" id="unit-workflows" aria-labelledby="unit-workflows-title">
+          <h2 id="unit-workflows-title">Unit test workflows</h2>
+          <ol class="roadmap">
+            <li><h3>Scan and run a baseline</h3><p>Start with <strong>Scan project</strong>, then choose a script under <strong>Run the unit suite</strong>. That script runs the existing tests it discovers. If the run fails, use <strong>Diagnose failed run</strong> in Test output to review the failure and request a test fix.</p></li>
+            <li><h3>Create a test for new behavior</h3><p>Under <strong>Draft a new unit test</strong>, choose the application file and describe the expected behavior. A nearby passing test can guide the style. Review the unsaved draft, request revisions if needed, then select <strong>Save test</strong>.</p></li>
+            <li><h3>Review saved tests one at a time</h3><p><strong>Saved test files</strong> lists both existing tests and tests newly saved in this dashboard session. Select a file, give instructions, then choose <strong>Review selected test</strong>. Apply or discard the proposed changes before moving to the next file.</p></li>
+            <li><h3>Run the suite after your changes</h3><p>Select <strong>Run unit suite</strong> below the file list. It runs the selected script against the saved tests it discovers, including newly saved files that match its configuration.</p></li>
+          </ol>
+          <p>Use the optional <a href="#roadmap">Coverage and source tools</a> if you need to find missing branches or investigate why application code is hard to test.</p>
         </section>
 
         <section class="panel docs-section" id="install" aria-labelledby="install-title">
@@ -163,7 +175,7 @@ npm.cmd run pack:local</code></pre>
                 <tr><th scope="row">Coverage</th><td>Run a compatible Vitest or Jest script with coverage. Readiness detects reports in standard locations.</td><td>Optional</td></tr>
                 <tr><th scope="row">Draft a unit test</th><td>Choose a source file and a Vitest or Jest runner. Add expected behavior or a nearby example. Review the draft, request revisions, and save when it covers the right behavior.</td><td>Required</td></tr>
                 <tr><th scope="row">Draft an E2E test</th><td>Give Playwright a route, flow, and expected outcome. Confirm the destination folder before saving.</td><td>Required</td></tr>
-                <tr><th scope="row">Analyze a test</th><td>Select an existing test and review the proposed diff before applying changes.</td><td>Required</td></tr>
+                <tr><th scope="row">Review a saved test</th><td>Select a saved test and review the proposed diff before applying changes.</td><td>Required</td></tr>
               </tbody>
             </table>
           </div>
@@ -213,7 +225,7 @@ npm.cmd run pack:local</code></pre>
         </section>
 
         <section class="panel docs-section" id="roadmap" aria-labelledby="roadmap-title">
-          <h2 id="roadmap-title">Improve tests and source</h2>
+          <h2 id="roadmap-title">Coverage and source tools</h2>
           <p>Use these workflows with your existing project scripts. Copilot receives the files, notes, or failure excerpt you select.</p>
           <ol class="roadmap">
             <li>

@@ -21,7 +21,7 @@ const generateE2e = byId("generate-e2e");
 const draftStatus = byId("draft-status");
 const forms = [...document.querySelectorAll("[data-type]")];
 const hashToken = location.hash.slice(1);
-if (hashToken) {
+if (/^[a-f0-9]{64}$/.test(hashToken)) {
   sessionStorage.setItem("next-test-token", hashToken);
   history.replaceState(null, "", location.pathname);
 }
@@ -113,6 +113,10 @@ function updateRunControls() {
   coverageButton.disabled = Boolean(activeRun) || validatingSource || !available;
   coverageButton.title = available ? "" : "Select a compatible Jest or Vitest script";
   byId("rerun-test").disabled = Boolean(activeRun) || validatingSource;
+  const runSuite = byId("run-reviewed-suite");
+  const selectedScript = byId(`${workflow}-script`);
+  runSuite.disabled = Boolean(activeRun) || validatingSource || selectedScript.disabled || !selectedScript.value;
+  runSuite.textContent = workflow === "unit" ? "Run unit suite" : "Run E2E suite";
   updateRefactorControls();
 }
 
@@ -187,6 +191,7 @@ function renderSetup(type, setup, manager) {
 }
 
 async function selectFile(path) {
+  if (selectedFile !== path) analysisInstructions.value = "";
   selectedFile = path;
   updateAnalysisControls();
   previewRequest?.abort();
@@ -222,8 +227,11 @@ function renderFiles() {
   byId("file-count").textContent = `${files.length} ${files.length === 1 ? "file" : "files"}`;
   const list = byId("file-list");
   list.replaceChildren();
-  for (const [type, label] of [["unit", "Unit"], ["e2e", "End-to-end"], ["other", "Other test files"]]) {
-    const group = shown.filter((file) => file.type === type);
+  const groups = [
+    ["Newly saved", shown.filter((file) => file.newlySaved)],
+    ["Existing tests", shown.filter((file) => !file.newlySaved)],
+  ];
+  for (const [label, group] of groups) {
     if (!group.length) continue;
     const heading = element("p", label);
     heading.className = "file-group";
@@ -363,6 +371,11 @@ function showDraftStatus(scope, message, state = "") {
   renderDraftResults();
 }
 
+function showDraftOperation(scope, message) {
+  showDraftStatus(scope, message, "running");
+  if (workflow === scope) draftStatus.scrollIntoView({ block: "nearest" });
+}
+
 function showDraft(draft) {
   currentDraft = draft;
   renderDraftResults();
@@ -376,14 +389,16 @@ function showDraft(draft) {
   if (!draft) return;
   if (source) initializeRefactorChecks();
   const review = source || draft.type === "review";
-  byId("draft-review-title").textContent = source ? "Review source refactor" : review ? "Review test changes" : "Review new test";
+  byId("draft-review-title").textContent = source
+    ? "Review source refactor"
+    : review ? "Review proposed edits to a saved test" : "Review the new test draft";
   byId("save-draft").textContent = source ? "Approve and validate" : review ? "Apply changes" : "Save test";
   const lines = draft.content.replace(/\n$/, "").split(/\r?\n/);
   byId("draft-path").textContent = draft.path;
   const diff = byId("draft-diff");
   diff.dataset.review = String(review);
   if (!review) {
-    byId("draft-lines").textContent = `+${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+    byId("draft-lines").textContent = `Unsaved draft · +${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
     diff.textContent = lines.map((line) => `+ ${line}`).join("\n");
     return;
   }
@@ -403,7 +418,7 @@ function showDraft(draft) {
     span.className = `diff-${kind}`;
     return span;
   };
-  byId("draft-lines").textContent = `−${oldEnd - start} / +${newEnd - start}`;
+  byId("draft-lines").textContent = `Unsaved changes · −${oldEnd - start} / +${newEnd - start}`;
   diff.replaceChildren(
     ...original.slice(Math.max(0, start - 2), start).map((line) => `  ${line}\n`),
     block("removed", original.slice(start, oldEnd)),
@@ -418,8 +433,7 @@ async function generateDraft(type, input, runner) {
   draftBusy = true;
   renderDraftControls();
   const review = type === "review" || type === "diagnose" || type === "source";
-  showDraftStatus(scope, review ? "Analyzing with Copilot…" : "Generating with Copilot…");
-  if (review) draftStatus.scrollIntoView({ block: "nearest" });
+  showDraftOperation(scope, review ? "Analyzing with Copilot…" : "Generating a test draft with Copilot…");
   try {
     const response = await api(`/api/${type}-draft`, {
       method: "POST",
@@ -432,11 +446,14 @@ async function generateDraft(type, input, runner) {
       showDraftStatus(scope, result.summary || "Copilot suggested no changes.");
     } else {
       showDraft({ ...result, runner, workflow: scope, intent: type === "unit" ? input.intent : undefined });
-      showDraftStatus(scope, result.summary || "");
+      const message = type === "source" ? "Refactor draft ready. Review the proposed changes."
+        : review ? "Review ready. Check the proposed changes before applying them."
+        : "Test draft generated. Review it before saving.";
+      showDraftStatus(scope, result.summary ? `${message}\n${result.summary}` : message, "passed");
       if (review && workflow === scope) byId("draft-diff").focus();
     }
   } catch (error) {
-    showDraftStatus(scope, error.message, "failed");
+    showDraftStatus(scope, `${review ? "Could not complete the review" : "Could not generate the test draft"}.\n${error.message}`, "failed");
   } finally {
     draftBusy = false;
     renderDraftControls();
@@ -454,7 +471,7 @@ async function reviseUnitDraft() {
   const previous = currentDraft;
   draftBusy = true;
   renderDraftControls();
-  showDraftStatus(previous.workflow, "Revising the unit draft with Copilot…");
+  showDraftOperation(previous.workflow, "Revising the unit draft with Copilot…");
   try {
     const response = await api("/api/unit-draft/revise", {
       method: "POST",
@@ -466,11 +483,11 @@ async function reviseUnitDraft() {
       showDraftStatus(previous.workflow, "Copilot returned the same draft. You can revise it again or save it.");
     } else {
       showDraft({ ...previous, ...result });
-      showDraftStatus(previous.workflow, "Draft revised. Review it before saving.");
+      showDraftStatus(previous.workflow, "Draft revised. Review it before saving.", "passed");
       if (workflow === previous.workflow) byId("draft-diff").focus();
     }
   } catch (error) {
-    showDraftStatus(previous.workflow, error.message, "failed");
+    showDraftStatus(previous.workflow, `Could not revise the test draft.\n${error.message}`, "failed");
   } finally {
     draftBusy = false;
     renderDraftControls();
@@ -490,7 +507,8 @@ async function saveDraft() {
   validatingSource = Boolean(validation);
   renderDraftControls();
   updateRunControls();
-  if (validation) showDraftStatus(scope, "Running checks before and after the approved source change…");
+  showDraftOperation(scope, validation ? "Running checks before and after the approved source change…"
+    : type === "review" ? "Applying test changes…" : "Saving the test…");
   try {
     const response = await api(`/api/${type}-draft/save`, {
       method: "POST",
@@ -506,19 +524,25 @@ async function saveDraft() {
     showDraft(undefined);
     await scan();
     if (type === "review") {
-      showDraftStatus(scope, `Applied changes to ${path}.`);
+      showDraftStatus(scope, `Applied changes to ${path}.`, "passed");
     } else {
       const scripts = project?.scan[type].runners.find((item) => item.id === runner)?.scripts ?? [];
       const select = byId(`${type}-script`);
       if (!scripts.includes(select.value)) {
         select.value = scripts.length === 1 ? scripts[0] : "";
       }
-      showDraftStatus(scope, `Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`);
+      showDraftStatus(scope, `Saved ${path}. Use the ${type === "e2e" ? "E2E" : "unit"} test script above to run your suite.`, "passed");
     }
     updateRunControls();
-    if (workflow === scope && project?.files.some((file) => file.path === path)) await selectFile(path);
+    if (workflow === scope && project?.files.some((file) => file.path === path)) {
+      if (!path.toLowerCase().includes(filter.value.trim().toLowerCase())) {
+        filter.value = "";
+        renderFiles();
+      }
+      await selectFile(path);
+    }
   } catch (error) {
-    showDraftStatus(scope, error.message, "failed");
+    showDraftStatus(scope, `Could not ${validation || type === "review" ? "apply the changes" : "save the test"}.\n${error.message}`, "failed");
   } finally {
     draftBusy = false;
     validatingSource = false;
@@ -663,7 +687,7 @@ function showValidationResults(result) {
     ...(result.error ? [result.error] : []),
   ].join("\n");
   report.hidden = false;
-  showDraftStatus("unit", messages[result.status], result.status === "applied" ? "" : "failed");
+  showDraftStatus("unit", messages[result.status], result.status === "applied" ? "passed" : "failed");
   if (workflow === "unit") report.focus();
 }
 
@@ -756,7 +780,8 @@ function switchWorkflow(type) {
   // Move the shared views into the active panel so each tab has its own visible workflow.
   const panel = byId(`${type}-workflow`);
   panel.prepend(byId("readiness"));
-  panel.append(byId("draft-results"), byId("test-console"), byId("test-files"));
+  panel.append(byId("draft-results"), byId("test-files"), byId("test-console"));
+  if (type === "unit") panel.append(byId("advanced-unit-tools"));
   renderReadiness(project?.overview.checks ?? []);
   renderDraftResults();
   renderRunOutput();
@@ -785,6 +810,10 @@ for (const form of forms) {
   });
 }
 stop.addEventListener("click", () => activeRun?.controller.abort());
+byId("run-reviewed-suite").addEventListener("click", () => {
+  runTest(workflow, byId(`${workflow}-script`).value);
+  output.focus();
+});
 coverageButton.addEventListener("click", () => runTest("unit", byId("unit-script").value, true));
 byId("analysis-form").addEventListener("submit", (event) => {
   event.preventDefault();

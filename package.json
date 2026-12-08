@@ -1,32 +1,32 @@
 {
-  "name": "nextjs-test-agent",
-  "version": "0.1.4",
-  "private": true,
-  "description": "Local test generation tooling for Next.js projects",
-  "type": "module",
-  "bin": {
-    "next-test": "dist/cli.js"
-  },
-  "files": [
-    "dist",
-    "dashboard",
-    "EXAMPLE-RUN.md"
-  ],
-  "engines": {
-    "node": ">=22.12.0"
-  },
-  "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "docs": "npm run build && node dist/cli.js dashboard --project examples/sample-next-app",
-    "prepack": "npm run build",
-    "pack:local": "npm pack",
-    "pack:patch": "npm version patch --no-git-tag-version && npm run pack:local"
-  },
-  "dependencies": {
-    "@microsoft/copilot-sdk": "2.0.6"
-  },
-  "devDependencies": {
-    "@types/node": "^22.0.0",
-    "typescript": "~5.9.3"
-  }
+	"name": "nextjs-test-agent",
+	"version": "0.1.5",
+	"private": true,
+	"description": "Local test generation tooling for Next.js projects",
+	"type": "module",
+	"bin": {
+		"next-test": "dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"dashboard",
+		"EXAMPLE-RUN.md"
+	],
+	"engines": {
+		"node": ">=22.12.0"
+	},
+	"scripts": {
+		"build": "tsc -p tsconfig.json",
+		"docs": "npm run build && node dist/cli.js dashboard --project examples/sample-next-app",
+		"prepack": "npm run build",
+		"pack:local": "npm pack",
+		"pack:patch": "npm version patch --no-git-tag-version && npm run pack:local"
+	},
+	"dependencies": {
+		"@microsoft/copilot-sdk": "2.0.6"
+	},
+	"devDependencies": {
+		"@types/node": "^22.0.0",
+		"typescript": "~5.9.3"
+	}
 }

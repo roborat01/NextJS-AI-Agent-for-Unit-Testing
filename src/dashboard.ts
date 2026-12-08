@@ -62,6 +62,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   let origin = "";
   let active: ChildProcess | undefined;
   let knownFiles = new Map<string, string>();
+  const newlySavedTests = new Map<string, Suite>();
   let knownSources = new Set<string>();
   let routes = new Map<string, string>();
   let draft: TestDraft | undefined;
@@ -111,13 +112,16 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       const { manifest } = await openProject(root);
       const [scan, inventory] = await Promise.all([scanProject(root, manifest), listProjectFiles(root)]);
       const pages = discoverRoutes(inventory.sources);
+      // A saved draft has a known suite even when the test uses runner globals.
+      for (const file of inventory.files) file.type = newlySavedTests.get(file.path) ?? file.type;
       const { files, overview } = await projectOverview(root, manifest, scan, inventory, new Set(pages.map((page) => page.path)).size);
-      knownFiles = new Map(files.map((file) => [file.path, file.type]));
+      const testFiles = files.map((file) => ({ ...file, newlySaved: newlySavedTests.has(file.path) }));
+      knownFiles = new Map(testFiles.map((file) => [file.path, file.type]));
       knownSources = new Set(inventory.sources);
       routes = new Map(pages.map((route) => [route.source, route.path]));
       const playwright = scan.e2e.runners.find((runner) => runner.id === "playwright");
       const e2eDirectory = await suggestE2eDirectory(root, playwright?.configs ?? []);
-      sendJson(response, 200, { scan, files, sources: inventory.sources, pages, e2eDirectory, overview });
+      sendJson(response, 200, { scan, files: testFiles, sources: inventory.sources, pages, e2eDirectory, overview });
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/coverage-gaps") {
@@ -448,7 +452,10 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       try {
         await saveTestDraft(root, draft);
         const path = draft.path;
-        if (draft.type !== "review") knownFiles.set(path, draft.type);
+        if (draft.type === "unit" || draft.type === "e2e") {
+          knownFiles.set(path, draft.type);
+          newlySavedTests.set(path, draft.type);
+        }
         draft = undefined;
         sendJson(response, 201, { path });
       } catch (error) {
