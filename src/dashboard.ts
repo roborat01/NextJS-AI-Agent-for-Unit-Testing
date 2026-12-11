@@ -12,6 +12,7 @@ import { discoverRoutes, e2eTestPath, normalizeTestDirectory, suggestE2eDirector
 import { saveTestDraft, StaleTestError, unitTestPath, type TestDraft } from "./test-draft.js";
 import type { UnitTestOptions } from "./copilot.js";
 import { readBranchCoverage } from "./coverage.js";
+import { unitCandidates } from "./unit-candidates.js";
 import { projectCommand, startProjectCommand, stopProcess } from "./project-run.js";
 import { validateSourceRefactor } from "./source-refactor.js";
 
@@ -66,6 +67,8 @@ export async function startDashboard(root: string, openBrowser: boolean) {
   let knownSources = new Set<string>();
   let routes = new Map<string, string>();
   let draft: TestDraft | undefined;
+  const batchDrafts = new Map<string, TestDraft>();
+  const batchLimit = 5;
   const unitContexts = new WeakMap<TestDraft, { path: string; source: string; options: UnitTestOptions }>();
   let draftBusy = false;
   let validating = false;
@@ -133,6 +136,24 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       } : null);
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/unit-batch") {
+      const candidates = await unitCandidates(root, knownSources, knownFiles);
+      const drafts = [...batchDrafts.values()].map((item) => {
+        const context = unitContexts.get(item)!;
+        return { ...item, source: context.path, runner: context.options.runner, intent: context.options.intent };
+      });
+      sendJson(response, 200, { candidates, drafts, limit: batchLimit });
+      return;
+    }
+    if (request.method === "POST" && url.pathname === "/api/unit-batch/discard") {
+      const input = await readSelection(request);
+      if (draftBusy || typeof input?.id !== "string" || !batchDrafts.delete(input.id)) {
+        sendJson(response, 409, { error: "This batch draft is no longer available or a draft operation is in progress." });
+        return;
+      }
+      sendJson(response, 200, { discarded: true });
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/file") {
       const path = url.searchParams.get("path") ?? "";
       if (!knownFiles.has(path)) {
@@ -148,6 +169,7 @@ export async function startDashboard(root: string, openBrowser: boolean) {
       const runner = input?.runner;
       const context = input?.context;
       const intent = input?.intent;
+      const batch = input?.batch === true;
       if (typeof path !== "string" || !knownSources.has(path) ||
           (runner !== "vitest" && runner !== "jest")) {
         sendJson(response, 400, { error: "Select a scanned source file and a unit test runner." });
@@ -166,6 +188,11 @@ export async function startDashboard(root: string, openBrowser: boolean) {
         sendJson(response, 409, { error: "A draft operation is already in progress." });
         return;
       }
+      if (batch && (batchDrafts.size >= batchLimit ||
+          [...batchDrafts.values()].some((item) => unitContexts.get(item)?.path === path))) {
+        sendJson(response, 409, { error: "Review pending drafts before drafting this file again or adding more to the batch." });
+        return;
+      }
       draftBusy = true;
       try {
         const { manifest } = await openProject(root);
@@ -174,7 +201,9 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           sendJson(response, 409, { error: "The selected runner is no longer detected. Scan the project again." });
           return;
         }
-        const target = unitTestPath(path, new Set([...knownFiles.keys(), ...knownSources]));
+        const reserved = [...batchDrafts.values()].map((item) => item.path);
+        if (batch && draft) reserved.push(draft.path);
+        const target = unitTestPath(path, new Set([...knownFiles.keys(), ...knownSources, ...reserved]));
         const [source, example] = await Promise.all([
           readProjectFile(root, path),
           context === undefined ? undefined : readProjectFile(root, context),
@@ -195,9 +224,11 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           intent: intent?.trim() || undefined,
         };
         const code = await draftUnitTest(path, source, options);
-        draft = { id: randomUUID(), type: "unit", path: target, content: code + "\n" };
-        unitContexts.set(draft, { path, source, options });
-        sendJson(response, 201, draft);
+        const created: TestDraft = { id: randomUUID(), type: "unit", path: target, content: code + "\n" };
+        unitContexts.set(created, { path, source, options });
+        if (batch) batchDrafts.set(created.id, created);
+        else draft = created;
+        sendJson(response, 201, created);
       } finally {
         draftBusy = false;
       }
@@ -210,7 +241,8 @@ export async function startDashboard(root: string, openBrowser: boolean) {
         sendJson(response, 400, { error: "Enter revision feedback of up to 1,000 characters." });
         return;
       }
-      const current = draft;
+      const queued = typeof input?.id === "string" ? batchDrafts.get(input.id) : undefined;
+      const current = queued ?? draft;
       const context = current && unitContexts.get(current);
       if (draftBusy || current?.type !== "unit" || input?.id !== current.id || !context) {
         sendJson(response, 409, { error: "This unit draft is no longer available. Generate a new draft." });
@@ -231,9 +263,15 @@ export async function startDashboard(root: string, openBrowser: boolean) {
           sendJson(response, 200, { unchanged: true });
           return;
         }
-        draft = { ...current, id: randomUUID(), content: code + "\n" };
-        unitContexts.set(draft, context);
-        sendJson(response, 200, draft);
+        const revised = { ...current, id: randomUUID(), content: code + "\n" };
+        unitContexts.set(revised, context);
+        if (queued) {
+          batchDrafts.delete(queued.id);
+          batchDrafts.set(revised.id, revised);
+        } else {
+          draft = revised;
+        }
+        sendJson(response, 200, revised);
       } finally {
         draftBusy = false;
       }
@@ -444,19 +482,22 @@ export async function startDashboard(root: string, openBrowser: boolean) {
     }
     if (request.method === "POST" && ["/api/unit-draft/save", "/api/e2e-draft/save", "/api/review-draft/save"].includes(url.pathname)) {
       const input = await readSelection(request);
-      if (draftBusy || !draft || input?.id !== draft.id || url.pathname !== `/api/${draft.type}-draft/save`) {
+      const queued = typeof input?.id === "string" ? batchDrafts.get(input.id) : undefined;
+      const selected = queued ?? draft;
+      if (draftBusy || !selected || input?.id !== selected.id || url.pathname !== `/api/${selected.type}-draft/save`) {
         sendJson(response, 409, { error: "This draft is no longer available. Generate a new draft." });
         return;
       }
       draftBusy = true;
       try {
-        await saveTestDraft(root, draft);
-        const path = draft.path;
-        if (draft.type === "unit" || draft.type === "e2e") {
-          knownFiles.set(path, draft.type);
-          newlySavedTests.set(path, draft.type);
+        await saveTestDraft(root, selected);
+        const path = selected.path;
+        if (selected.type === "unit" || selected.type === "e2e") {
+          knownFiles.set(path, selected.type);
+          newlySavedTests.set(path, selected.type);
         }
-        draft = undefined;
+        if (queued) batchDrafts.delete(queued.id);
+        else draft = undefined;
         sendJson(response, 201, { path });
       } catch (error) {
         if (error instanceof StaleTestError) {

@@ -48,6 +48,13 @@ const testOutput = {
   e2e: { text: "", state: "idle", label: "Idle" },
 };
 const draftMessages = { unit: {}, e2e: {} };
+const batchPending = new Map();
+const batchSelection = new Map();
+const batchErrors = new Map();
+let batchCandidates = [];
+let batchLimit = 0;
+const batchPageSize = 20;
+let batchVisible = batchPageSize;
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
@@ -262,6 +269,7 @@ function renderDraftControls() {
   const runners = project?.scan.unit.runners ?? [];
   fillSelect(sourceSelect, matched.map((path) => ({ label: path, value: path })), matched.length ? "Choose a source file" : "No source files found");
   fillSelect(runnerSelect, runners.map(({ id, label }) => ({ label, value: id })), runners.length ? "Choose a runner" : "No unit runner found", true);
+  fillSelect(byId("batch-runner"), runners.map(({ id, label }) => ({ label, value: id })), "Choose a runner", true);
 
   const directory = (path) => path.slice(0, path.lastIndexOf("/") + 1);
   const nearby = sourceSelect.value
@@ -289,6 +297,172 @@ function renderDraftControls() {
   updateE2eControls();
   updateAnalysisControls();
   updateImproveControls();
+  updateBatchControls();
+}
+
+function updateBatchControls() {
+  const available = batchLimit - batchPending.size;
+  byId("load-batch").disabled = draftBusy || !project;
+  byId("batch-runner").disabled = draftBusy || !project?.scan.unit.runners.length;
+  byId("batch-filter").disabled = draftBusy;
+  byId("generate-batch").disabled = draftBusy || !byId("batch-runner").value ||
+    !batchSelection.size || batchSelection.size > available;
+  byId("batch-selection").textContent = `${batchSelection.size} selected · ${available} draft slots available`;
+  for (const row of byId("batch-candidates").querySelectorAll(".batch-candidate")) {
+    const [checkbox, intent] = row.querySelectorAll("input, textarea");
+    checkbox.disabled = draftBusy || batchPending.has(checkbox.value) ||
+      (!checkbox.checked && batchSelection.size >= available);
+    intent.disabled = draftBusy || !checkbox.checked;
+  }
+  for (const button of byId("batch-drafts").querySelectorAll("button")) button.disabled = draftBusy;
+}
+
+function renderBatchCandidates() {
+  const query = byId("batch-filter").value.trim().toLowerCase();
+  const matches = batchCandidates.filter(({ path }) => path.toLowerCase().includes(query));
+  const rows = matches.slice(0, batchVisible).map((candidate, index) => {
+    const { path, uncovered, hasBranchLines } = candidate;
+    const row = element("div");
+    row.className = "batch-candidate";
+    const label = element("label");
+    label.className = "check-option";
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.value = path;
+    checkbox.checked = batchSelection.has(path);
+    const reason = element("p", uncovered
+      ? `${uncovered} uncovered ${uncovered === 1 ? "branch" : "branches"}${hasBranchLines ? "" : " · No branch line details"}`
+      : "No obvious nearby test by file name. Coverage may exist elsewhere.");
+    reason.id = `batch-reason-${index}`;
+    reason.className = "workflow-hint";
+    checkbox.setAttribute("aria-describedby", reason.id);
+    label.append(checkbox, path);
+    const intent = element("textarea");
+    intent.rows = 2;
+    intent.maxLength = 1000;
+    intent.placeholder = "Expected behavior (optional)";
+    intent.setAttribute("aria-label", `Expected behavior for ${path}`);
+    intent.value = batchSelection.get(path)?.intent ?? "";
+    intent.hidden = !checkbox.checked;
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) batchSelection.set(path, { ...candidate, intent: intent.value });
+      else batchSelection.delete(path);
+      intent.hidden = !checkbox.checked;
+      updateBatchControls();
+    });
+    intent.addEventListener("input", () => {
+      const selected = batchSelection.get(path);
+      if (selected) selected.intent = intent.value;
+    });
+    row.append(label, reason, intent);
+    return row;
+  });
+  byId("batch-candidates").replaceChildren(...(rows.length ? rows : [element("p", "No matching candidates.")]));
+  byId("batch-more").hidden = matches.length <= batchVisible;
+  updateBatchControls();
+}
+
+function renderBatchQueue() {
+  byId("batch-pending").hidden = batchPending.size === 0;
+  byId("batch-drafts").replaceChildren(...[...batchPending.values()].map((item) => {
+    const row = element("li");
+    row.append(element("code", item.path));
+    const actions = element("div");
+    actions.className = "inline-actions";
+    const button = element("button", "Review draft");
+    button.type = "button";
+    button.className = "secondary";
+    button.setAttribute("aria-label", `Review draft for ${item.source}`);
+    button.addEventListener("click", () => {
+      if (currentDraft && !currentDraft.batch) {
+        setStatus(byId("batch-status"), "review", "Save or discard the draft in the review panel before opening a batch draft.");
+        return;
+      }
+      if (currentDraft?.id !== item.id) {
+        showDraft(item);
+        showDraftStatus("unit", "");
+        renderDraftControls();
+      }
+      byId("draft-diff").focus();
+    });
+    actions.append(button);
+    row.append(actions);
+    return row;
+  }));
+  byId("batch-errors").hidden = batchErrors.size === 0;
+  byId("batch-errors").replaceChildren(...[...batchErrors].map(([path, message]) =>
+    element("li", `${path} · ${message}`)));
+  updateBatchControls();
+}
+
+async function loadBatchCandidates() {
+  if (draftBusy) return;
+  draftBusy = true;
+  updateBatchControls();
+  const status = byId("batch-status");
+  setStatus(status, "running", "Checking the scan and coverage report…");
+  try {
+    const response = await api("/api/unit-batch");
+    const { candidates, drafts, limit } = await response.json();
+    batchLimit = limit;
+    batchCandidates = candidates;
+    batchPending.clear();
+    for (const item of drafts) batchPending.set(item.source, { ...item, batch: true, workflow: "unit" });
+    const byPath = new Map(candidates.map((item) => [item.path, item]));
+    for (const [path, previous] of batchSelection) {
+      const candidate = byPath.get(path);
+      if (candidate && !batchPending.has(path)) batchSelection.set(path, { ...candidate, intent: previous.intent });
+      else batchSelection.delete(path);
+    }
+    batchVisible = batchPageSize;
+    byId("batch-form").hidden = false;
+    renderBatchCandidates();
+    renderBatchQueue();
+    setStatus(status, "", candidates.length ? `${candidates.length} candidate files.` : "No candidates found in the current scan and coverage report.");
+  } catch (error) {
+    setStatus(status, "failed", error.message);
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
+}
+
+async function generateBatchDrafts() {
+  if (byId("generate-batch").disabled) return;
+  const selected = [...batchSelection.values()];
+  const runner = byId("batch-runner").value;
+  const status = byId("batch-status");
+  let failures = 0;
+  draftBusy = true;
+  renderDraftControls();
+  try {
+    for (const [index, candidate] of selected.entries()) {
+      const { path, intent, hasBranchLines } = candidate;
+      batchErrors.delete(path);
+      setStatus(status, "running", `Drafting ${index + 1} of ${selected.length} · ${path}`);
+      try {
+        const response = await api("/api/unit-draft", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source: path, runner, intent, batch: true, coverage: hasBranchLines }),
+        });
+        const draft = await response.json();
+        batchPending.set(path, { ...draft, source: path, intent, runner, batch: true, workflow: "unit" });
+        batchSelection.delete(path);
+      } catch (error) {
+        failures++;
+        batchErrors.set(path, error.message);
+      }
+      renderBatchCandidates();
+      renderBatchQueue();
+    }
+    const ready = selected.length - failures;
+    setStatus(status, failures ? "failed" : "passed",
+      `${ready} of ${selected.length} drafts ready for review.${failures ? " Failed files stay selected so you can retry." : ""}`);
+  } finally {
+    draftBusy = false;
+    renderDraftControls();
+  }
 }
 
 function updateAnalysisControls() {
@@ -467,7 +641,7 @@ function updateUnitRevisionControls() {
 }
 
 async function reviseUnitDraft() {
-  if (byId("revise-unit").disabled || currentDraft.workflow !== workflow) return;
+  if (draftBusy || byId("revise-unit").disabled || currentDraft?.workflow !== workflow) return;
   const previous = currentDraft;
   draftBusy = true;
   renderDraftControls();
@@ -483,6 +657,10 @@ async function reviseUnitDraft() {
       showDraftStatus(previous.workflow, "Copilot returned the same draft. You can revise it again or save it.");
     } else {
       showDraft({ ...previous, ...result });
+      if (previous.batch) {
+        batchPending.set(previous.source, currentDraft);
+        renderBatchQueue();
+      }
       showDraftStatus(previous.workflow, "Draft revised. Review it before saving.", "passed");
       if (workflow === previous.workflow) byId("draft-diff").focus();
     }
@@ -496,7 +674,7 @@ async function reviseUnitDraft() {
 
 async function saveDraft() {
   if (draftBusy || currentDraft?.workflow !== workflow) return;
-  const { id, runner, type, workflow: scope } = currentDraft;
+  const { id, runner, type, workflow: scope, batch, source } = currentDraft;
   const validation = type === "source" ? {
     unit: byId("refactor-unit").value,
     e2e: byId("refactor-e2e").value || undefined,
@@ -521,6 +699,10 @@ async function saveDraft() {
       return;
     }
     const { path } = result;
+    if (batch) {
+      batchPending.delete(source);
+      renderBatchQueue();
+    }
     showDraft(undefined);
     await scan();
     if (type === "review") {
@@ -814,6 +996,20 @@ byId("run-reviewed-suite").addEventListener("click", () => {
   runTest(workflow, byId(`${workflow}-script`).value);
   output.focus();
 });
+byId("load-batch").addEventListener("click", loadBatchCandidates);
+byId("batch-filter").addEventListener("input", () => {
+  batchVisible = batchPageSize;
+  renderBatchCandidates();
+});
+byId("batch-more").addEventListener("click", () => {
+  batchVisible += batchPageSize;
+  renderBatchCandidates();
+});
+byId("batch-runner").addEventListener("change", updateBatchControls);
+byId("batch-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  generateBatchDrafts();
+});
 coverageButton.addEventListener("click", () => runTest("unit", byId("unit-script").value, true));
 byId("analysis-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -915,13 +1111,34 @@ byId("unit-revision-form").addEventListener("submit", (event) => {
   event.preventDefault();
   reviseUnitDraft();
 });
-byId("discard-draft").addEventListener("click", () => {
+byId("discard-draft").addEventListener("click", async () => {
+  if (draftBusy || !currentDraft) return;
+  const item = currentDraft;
+  if (item.batch) {
+    draftBusy = true;
+    renderDraftControls();
+    try {
+      await api("/api/unit-batch/discard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id }),
+      });
+      batchPending.delete(item.source);
+      renderBatchQueue();
+    } catch (error) {
+      showDraftStatus(item.workflow, error.message, "failed");
+      return;
+    } finally {
+      draftBusy = false;
+      renderDraftControls();
+    }
+  }
   const field = currentDraft?.type === "source" ? improveSources
     : currentDraft?.type === "review" ? analysisInstructions : currentDraft?.type === "e2e" ? e2eRoute : sourceSelect;
   showDraft(undefined);
   showDraftStatus(workflow, "");
   renderDraftControls();
-  field.focus();
+  if (workflow === item.workflow) (item.batch ? byId("load-batch") : field).focus();
 });
 switchWorkflow(workflow);
 refreshCopilotStatus();

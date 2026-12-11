@@ -122,6 +122,7 @@ The header shows whether the Copilot SDK can see your CLI sign-in. Select **Scan
 
 - **Scan project** refreshes source, route, component, hook, and API endpoint counts. The readiness checklist shows detected runner setup, test files, and coverage reports from standard locations.
 - For a **unit test**, choose a source file and a detected Vitest or Jest runner. Optionally describe the expected behavior and include a nearby test as a style example. Review the preview, use **Revise draft** to give feedback, then select **Save test** when it looks right.
+- To draft for several files, use **Draft unit tests for selected files → Find candidates**. The dashboard suggests coverage gaps and files with no obvious nearby test. Choose up to five pending drafts, add expected behavior per file, and review each result before saving.
 - For an **E2E test**, enter a concrete starting route, a user flow, and the expected outcome. You can include a discovered page's source as context. Confirm that the destination folder matches your Playwright configuration, especially if `testDir` is computed or differs by browser project.
 - **Run with coverage** streams Jest or Vitest coverage using the selected compatible unit script. For compound scripts, add a dedicated script such as `jest --coverage` or `vitest run --coverage` and scan again. Vitest requires a coverage provider that matches its version.
 - To improve a test, select it in **Saved test files**, optionally enter review instructions, then choose **Review selected test**. Files generated and saved in this dashboard session appear under **Newly saved**. Review the proposed changes and select **Apply changes** to update the selected file. If the file changes while you review, request a fresh review before applying. When finished, use **Run unit suite** to check all saved tests matched by the selected script.
@@ -160,6 +161,6 @@ The scan recognizes Vitest, Jest, Playwright, and Cypress from project dependenc
 - **Copilot reports a usage limit**. Check your account's Copilot usage and retry when credits are available. For a temporary rate limit, wait before retrying. [Copilot usage limits](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/usage-limits)
 - **A test run fails**. Check the test console and run the same script in the project terminal to troubleshoot the runner or app configuration. For Playwright browser installation errors, install the browser that the project's Playwright config uses.
 
-## Try the bundled sample
+## Try the bundled samples
 
-See [Run the bundled example](EXAMPLE-RUN.md) for a walkthrough with Vitest and Playwright.
+See [Run the bundled examples](EXAMPLE-RUN.md) for the small sample store and the task board, which has working Vitest and Playwright suites and room to add tests.

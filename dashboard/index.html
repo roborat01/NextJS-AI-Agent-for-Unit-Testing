@@ -52,6 +52,7 @@
       <nav class="test-task-links" aria-label="Unit test tasks">
         <a href="#unit">Run unit suite</a>
         <a href="#generate-unit-test">Draft a new test</a>
+        <a href="#batch-unit-tests">Draft selected files</a>
         <a href="#test-files">Review saved tests</a>
         <a href="#advanced-unit-tools">Coverage and source tools</a>
       </nav>
@@ -95,6 +96,31 @@
             <button id="generate-unit" disabled>Generate draft</button>
           </div>
         </form>
+      </section>
+      <section class="panel draft" id="batch-unit-tests" aria-labelledby="batch-title">
+        <div class="section-heading">
+          <h2 id="batch-title">Draft unit tests for selected files</h2>
+          <button type="button" class="secondary" id="load-batch" disabled>Find candidates</button>
+        </div>
+        <p class="workflow-hint">Find uncovered branches and files with no obvious nearby test. Choose which source files to send to Copilot, then review each draft before saving.</p>
+        <form id="batch-form" hidden>
+          <div class="form-row batch-fields">
+            <div><label for="batch-filter">Filter candidate files</label><input type="search" id="batch-filter" placeholder="Search by path"></div>
+            <div><label for="batch-runner">Batch test runner</label><select id="batch-runner" required></select></div>
+          </div>
+          <div id="batch-candidates"></div>
+          <div class="inline-actions">
+            <button type="button" class="secondary" id="batch-more" hidden>Show more candidates</button>
+            <button type="submit" id="generate-batch" disabled>Generate selected drafts</button>
+            <span class="workflow-hint" id="batch-selection"></span>
+          </div>
+        </form>
+        <p id="batch-status" class="status" role="status"></p>
+        <ul id="batch-errors" class="batch-list" hidden aria-label="Files that could not be drafted"></ul>
+        <section id="batch-pending" hidden aria-labelledby="batch-pending-title">
+          <h3 id="batch-pending-title">Pending drafts</h3>
+          <ul id="batch-drafts" class="batch-list"></ul>
+        </section>
       </section>
       <section class="panel draft" id="advanced-unit-tools" aria-labelledby="improve-title">
         <h2 id="improve-title">Coverage and source tools</h2>
